@@ -7,6 +7,7 @@ description = "Diagnostic init for the Razr Fold: loads stock modules, opens a U
 
 [dependencies]
 libc = "0.2"
+lz4_flex = { version = "0.14.2", default-features = false, features = ["std", "frame", "safe-decode"] }
 
 [profile.release]
 opt-level = "s"

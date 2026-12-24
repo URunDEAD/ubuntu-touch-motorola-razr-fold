@@ -85,6 +85,13 @@ fn load_modules() {
     log(&format!("{ok} of {total} modules loaded"));
 }
 
+/// The stock kernel command line starts every core at its lowest speed and leaves the rest to Android.
+fn cpu_speed() {
+    for e in fs::read_dir("/sys/devices/system/cpu/cpufreq").into_iter().flatten().flatten() {
+        check("cpu governor", fs::write(e.path().join("scaling_governor"), "schedutil"));
+    }
+}
+
 fn wait_for(path: &str, secs: u64) -> bool {
     let end = Instant::now() + Duration::from_secs(secs);
     while !Path::new(path).exists() {
@@ -181,6 +188,7 @@ fn main() {
     log("started");
     busybox(&["--install", "-s", "/bin"]);
     load_modules();
+    cpu_speed();
     check("configfs", mount("configfs", "/sys/kernel/config", ""));
     log(&format!("{} disks and partitions write-protected", lock_disks()));
     check("usb gadget", usb_gadget());

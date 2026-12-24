@@ -1,0 +1,9 @@
+# Android's low memory killer only manages Android apps, which Ubuntu Touch does not run.
+# In Halium 16 build 173 it also aborts at start: libmemevents requires /system/etc/init/netbpfload.rc,
+# which that image does not have. The stock file marks it critical, so four aborts end the container.
+service lmkd /system/bin/lmkd
+    class core
+    user lmkd
+    group lmkd system readproc
+    disabled
+    oneshot

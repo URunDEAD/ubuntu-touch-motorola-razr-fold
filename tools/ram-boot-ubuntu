@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Starts Ubuntu Touch on the phone from memory. Writes nothing to the phone's storage.
 # usage: ram-boot-ubuntu <build dir> <storage|container|ui> <log dir>
-# Needs: phone in the bootloader, images from build-kernel (with initramfs) and build-rootfs (+ gzip).
+# Needs: phone in the bootloader, images from build-kernel (with initramfs) and build-rootfs .
 set -euo pipefail
 B="$1" STAGE="$2" LOG="$3"; HERE=$(cd "$(dirname "$0")" && pwd)
 case $STAGE in storage|container|ui) ;; *) echo "unknown stage" >&2; exit 2 ;; esac
@@ -23,10 +23,12 @@ sleep 1
 # Capture output before searching it: with pipefail, grep -q would break the pipe and look like a failure.
 sh() { python3 -I "$HERE/phone-shell" "$@"; }
 sh 'touch /tmp/keep' >/dev/null
-echo "sending the root image"; time nc -N $PHONE 9100 < "$B/ut/out/ubuntu.img.gz"
-for _ in $(seq 120); do out=$(sh 'ls /tmp/received'); grep -q '^/tmp/received' <<<"$out" && break; sleep 1; done
-want=$(cut -d' ' -f1 "$B/ut/out/SHA256SUMS")
-out=$(sh 'sha256sum /img/ubuntu.img'); grep -q "$want" <<<"$out" || { echo "image arrived damaged" >&2; exit 1; }
-echo "image verified on the phone, starting"
+img="$B/ut/out/ubuntu.img" lz="$B/ut/out/ubuntu.img.lz4"
+[ "$lz" -nt "$img" ] || lz4 -q -f -1 "$img" "$lz"
+echo "sending the root image"; start=$SECONDS
+# The phone checks the LZ4 content checksum and answers with the unpacked size.
+answer=$(nc -N $PHONE 9100 < "$lz")
+[ "$answer" = "ok $(stat -c %s "$img")" ] || { echo "transfer failed: $answer" >&2; exit 1; }
+echo "arrived intact after $((SECONDS - start)) s, starting"
 sh 'dmesg' > "$LOG/dmesg-initramfs-$stamp.txt"
 sh 'touch /tmp/go' >/dev/null || true

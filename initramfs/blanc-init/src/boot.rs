@@ -1,14 +1,16 @@
 //! Starts Ubuntu Touch entirely from memory. Nothing on flash is mounted here or written.
 //!
-//! The computer sends a compressed root image to TCP port 9100, checks it, then creates /tmp/go.
+//! The computer sends the root image as an LZ4 frame to TCP port 9100, then creates /tmp/go.
 //! This does what Halium's initramfs does with writable paths, with /userdata as a tmpfs.
 
 use crate::{busybox, check, log, os, reboot};
 use std::ffi::CString;
 use std::fs::{self, File};
-use std::io;
+use lz4_flex::frame::FrameDecoder;
+use std::io::{self, BufReader, Read, Write};
+use std::net::TcpListener;
 use std::os::fd::{AsRawFd, IntoRawFd};
-use std::os::unix::fs::{lchown, MetadataExt, PermissionsExt};
+use std::os::unix::fs::{lchown, FileExt, MetadataExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -130,6 +132,53 @@ fn failsafe() -> io::Result<()> {
     Ok(())
 }
 
+/// Copies a stream to a file, leaving holes where a whole block is zero. Returns the length.
+fn copy_sparse(mut from: impl Read, to: &File) -> io::Result<u64> {
+    let mut buf = vec![0u8; 1 << 20];
+    let mut at = 0u64;
+    loop {
+        let mut n = 0;
+        while n < buf.len() {
+            match from.read(&mut buf[n..])? {
+                0 => break,
+                k => n += k,
+            }
+        }
+        for (i, block) in buf[..n].chunks(4096).enumerate() {
+            if block.iter().any(|b| *b != 0) {
+                to.write_all_at(block, at + (i * 4096) as u64)?;
+            }
+        }
+        at += n as u64;
+        if n < buf.len() {
+            to.set_len(at)?;
+            return Ok(at);
+        }
+    }
+}
+
+/// Accepts one LZ4 frame. The frame carries a checksum of the content, which the decoder verifies;
+/// a frame that was cut short is an error too. Tells the sender "ok <bytes>" or what went wrong.
+fn receive() -> io::Result<()> {
+    let listener = TcpListener::bind("0.0.0.0:9100")?;
+    loop {
+        let (mut c, _) = listener.accept()?;
+        let file = File::create(IMAGE)?;
+        let input = BufReader::with_capacity(1 << 20, c.try_clone()?);
+        match copy_sparse(FrameDecoder::new(input), &file) {
+            Ok(n) => {
+                log(&format!("received {n} bytes"));
+                let _ = writeln!(c, "ok {n}");
+                return Ok(());
+            }
+            Err(e) => {
+                log(&format!("transfer failed: {e}"));
+                let _ = writeln!(c, "failed: {e}");
+            }
+        }
+    }
+}
+
 fn switch(stage: &str) -> io::Result<()> {
     fs::create_dir_all(ROOT)?;
     run(&["mount", "-t", "ext4", "-o", "loop,rw", IMAGE, ROOT])?;
@@ -173,8 +222,7 @@ fn switch(stage: &str) -> io::Result<()> {
 /// Waits for the image and the go-ahead, then becomes Ubuntu Touch. Returns only never.
 pub fn run_from_memory(stage: &str) -> ! {
     check("image tmpfs", crate::mount("tmpfs", "/img", "size=7g"));
-    let receiver = format!("/bin/busybox nc -l -p 9100 | /bin/busybox gunzip -c > {IMAGE} && /bin/busybox touch /tmp/received");
-    check("receiver", Command::new("/bin/busybox").args(["sh", "-c", &receiver]).spawn().map(drop));
+    std::thread::spawn(|| check("receiver", receive()));
     log(&format!("waiting for a root image, stage {stage}"));
     while !Path::new("/tmp/go").exists() {
         while unsafe { libc::waitpid(-1, std::ptr::null_mut(), libc::WNOHANG) } > 0 {}
@@ -193,6 +241,29 @@ mod tests {
     use super::*;
 
     const SAMPLE: &str = "# comment line here x y\n/home user-data persistent transition none\n/tmp none temporary none defaults\n/etc/ssh auto persistent transition none\n/var/lib/systemd auto synced none none\nbroken line\n";
+
+    #[test]
+    fn transfer_keeps_content_and_detects_damage() {
+        let mut data = vec![7u8; 5000];
+        data.extend(vec![0u8; 3 << 20]);
+        data.extend([1, 2, 3]);
+        let mut enc = lz4_flex::frame::FrameEncoder::with_frame_info(
+            lz4_flex::frame::FrameInfo::new().content_checksum(true),
+            Vec::new(),
+        );
+        enc.write_all(&data).unwrap();
+        let packed = enc.finish().unwrap();
+        let path = std::env::temp_dir().join(format!("blanc-init-test-{}", std::process::id()));
+        let file = File::create(&path).unwrap();
+        let unpack = |p: &[u8]| copy_sparse(FrameDecoder::new(p), &file);
+        assert_eq!(unpack(&packed).unwrap(), data.len() as u64);
+        assert!(fs::read(&path).unwrap() == data);
+        let mut bad = packed.clone();
+        bad[40] ^= 1;
+        assert!(unpack(&bad).is_err());
+        assert!(unpack(&packed[..packed.len() - 9]).is_err(), "cut short");
+        fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn writable_paths() {
