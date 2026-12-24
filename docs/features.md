@@ -72,7 +72,7 @@ part named in the row was measured and the rest was not.
 | Reset to factory defaults | todo |
 | SD card storage | n/a (no slot) |
 | RTC time | works (first offset taken from Android) |
-| Shutdown / Reboot | todo |
+| Shutdown / Reboot | partial (restart works; shutdown not tested) |
 | Wireless external monitor | todo |
 | Waydroid | todo |
 
@@ -81,8 +81,8 @@ part named in the row was measured and the rest was not.
 | Feature | Status |
 |---|---|
 | Bluetooth | partial (finds devices; pairing and sound not tested) |
-| Flight mode | todo |
-| Hotspot | todo |
+| Flight mode | works (Wi-Fi, Bluetooth and both modems go off and come back) |
+| Hotspot | partial (starts and has an address; no device has joined) |
 | NFC | partial (service and chip run; no tag tested) |
 | WiFi | partial (finds networks; never connected) |
 
