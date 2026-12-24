@@ -6,6 +6,7 @@
 
 mod dm;
 mod lp;
+mod ramcopy;
 mod storage;
 mod usb;
 

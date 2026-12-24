@@ -1,0 +1,50 @@
+Subject: Do not abort on codecs with unknown color formats
+
+The H.264 decoder offers YUVP210 (60), new in Android 15. The assertion made GStreamer blacklist the
+whole plugin: no hardware video, and no video recording, because media-hub fell back to its stub.
+
+Applies to UBports' gst-hybris, branch ubports/24.04-2.x (528e358).
+
+diff --git a/plugin/src/hybris/gstamchybris.c b/plugin/src/hybris/gstamchybris.c
+index 5ac02c5..44a11fb 100644
+--- a/plugin/src/hybris/gstamchybris.c
++++ b/plugin/src/hybris/gstamchybris.c
+@@ -1138,7 +1138,6 @@ scan_codecs (GstPlugin * plugin)
+             && !accepted_color_formats (gst_codec_type, is_encoder)) {
+           GST_ERROR ("Codec has unknown color formats, ignoring");
+           valid_codec = FALSE;
+-          g_assert_not_reached ();
+           goto next_supported_type;
+         }
+       }
+@@ -1353,15 +1352,10 @@ static gboolean
+ accepted_color_formats (GstAmcCodecType * type, gboolean is_encoder)
+ {
+   gint i, j;
+-  gint accepted = 0, all = type->n_color_formats;
++  gint accepted = 0;
+ 
+   for (i = 0; i < type->n_color_formats; i++) {
+     gboolean found = FALSE;
+-    /* We ignore this one */
+-    if (type->color_formats[i] == COLOR_FormatAndroidOpaque
+-        /* found on Galaxy S20, but not defined anywhere in public headers */
+-        || type->color_formats[i] == COLOR_EXYNOS_FormatUnknown1)
+-      all--;
+ 
+     for (j = 0; j < G_N_ELEMENTS (color_format_mapping_table); j++) {
+       //g_print("color_format_mapping_table[%d].color_format: %d, type->color_formats[%d]: %d", j, color_format_mapping_table[j].color_format, i, type->color_formats[i]);
+@@ -1375,10 +1369,9 @@ accepted_color_formats (GstAmcCodecType * type, gboolean is_encoder)
+       accepted++;
+   }
+ 
+-  if (is_encoder)
+-    return accepted > 0;
+-  else
+-    return accepted == all && all > 0;
++  /* Newer Android versions keep adding formats, for example YUVP210 (60) in Android 15.
++   * A codec stays usable as long as it also offers one that is known here. */
++  return accepted > 0;
+ }
+ 
+ GstVideoFormat

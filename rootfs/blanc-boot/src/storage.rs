@@ -176,6 +176,11 @@ pub fn run() -> io::Result<()> {
     if !Path::new("/android/vendor/etc/fstab.qcom").exists() {
         return Err(lp::bad("/android/vendor does not look like this phone's vendor partition"));
     }
+    // Without these only NFC and the mobile network are missing, so this is not fatal.
+    let flash = |n: &str| disks.iter().find(|d| d.partname == n).map(|d| format!("/dev/{}", d.name));
+    if let Err(e) = crate::ramcopy::run(flash) {
+        log(&format!("RAM copies: {e}"));
+    }
     Ok(())
 }
 

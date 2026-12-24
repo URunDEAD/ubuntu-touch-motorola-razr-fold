@@ -1,8 +1,48 @@
-# Not started: it writes the modem's calibration and identity partitions (modemst1, modemst2, fsc).
-# Needed for mobile data and calls; only enable it after those partitions are backed up.
+# rmt_storage writes the modem's calibration and identity partitions (modemst1, modemst2, fsc).
+# blanc-boot made RAM copies of them on loop100 to loop105. Point the names at the copies first,
+# then start the service. The real partitions are write-protected as well.
 service vendor.rmt_storage /vendor/bin/rmt_storage
     class core
     user root
     shutdown critical
     ioprio rt 0
     disabled
+
+on init
+    wait /dev/block/by-name/hw
+    wait /dev/block/loop100
+    wait /dev/block/by-name/utags
+    wait /dev/block/loop101
+    wait /dev/block/by-name/utagsBackup
+    wait /dev/block/loop102
+    wait /dev/block/by-name/modemst1
+    wait /dev/block/loop103
+    wait /dev/block/by-name/modemst2
+    wait /dev/block/loop104
+    wait /dev/block/by-name/fsc
+    wait /dev/block/loop105
+    rm /dev/block/by-name/hw
+    symlink /dev/block/loop100 /dev/block/by-name/hw
+    rm /dev/block/bootdevice/by-name/hw
+    symlink /dev/block/loop100 /dev/block/bootdevice/by-name/hw
+    rm /dev/block/by-name/utags
+    symlink /dev/block/loop101 /dev/block/by-name/utags
+    rm /dev/block/bootdevice/by-name/utags
+    symlink /dev/block/loop101 /dev/block/bootdevice/by-name/utags
+    rm /dev/block/by-name/utagsBackup
+    symlink /dev/block/loop102 /dev/block/by-name/utagsBackup
+    rm /dev/block/bootdevice/by-name/utagsBackup
+    symlink /dev/block/loop102 /dev/block/bootdevice/by-name/utagsBackup
+    rm /dev/block/by-name/modemst1
+    symlink /dev/block/loop103 /dev/block/by-name/modemst1
+    rm /dev/block/bootdevice/by-name/modemst1
+    symlink /dev/block/loop103 /dev/block/bootdevice/by-name/modemst1
+    rm /dev/block/by-name/modemst2
+    symlink /dev/block/loop104 /dev/block/by-name/modemst2
+    rm /dev/block/bootdevice/by-name/modemst2
+    symlink /dev/block/loop104 /dev/block/bootdevice/by-name/modemst2
+    rm /dev/block/by-name/fsc
+    symlink /dev/block/loop105 /dev/block/by-name/fsc
+    rm /dev/block/bootdevice/by-name/fsc
+    symlink /dev/block/loop105 /dev/block/bootdevice/by-name/fsc
+    start vendor.rmt_storage

@@ -1,0 +1,8 @@
+[Unit]
+Description=Restart the sound HAL after a crash of the sound service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/lxc-attach -n android -- /system/bin/setprop ctl.restart vendor.audio-hal-aidl
+ExecStart=/bin/sleep 4
+ExecStopPost=/bin/rm -f /run/blanc-audio/failed

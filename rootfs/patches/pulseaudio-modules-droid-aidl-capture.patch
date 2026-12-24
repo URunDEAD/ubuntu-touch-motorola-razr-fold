@@ -1,13 +1,15 @@
-Subject: aidl: make capture work on Qualcomm's Android 16 HAL
+Subject: aidl: make capture work on Qualcomm's Android 16 HAL, and do not crash on unknown parameters
 
 1. Name the audio source in the mix port config of input streams. The HAL picks the capture path from it.
 2. Open streams with at least the buffer size the HAL gives in the patch (minimumStreamBufferSizeFrames).
    Shorter reads are answered with silence and no error.
+3. Return an empty string for parameters the HAL does not know. module-droid-hidl passed the NULL to
+   libdbus, which aborted PulseAudio, for example after every video recording.
 
 Applies after debian/patches of UBports' pulseaudio-modules-droid, branch personal/notkit/aidl-gbinder (8933dc0).
 
 diff --git a/src/common/aidl-binder.c b/src/common/aidl-binder.c
-index 37fd165..f744e92 100644
+index 37fd165..e46cf8c 100644
 --- a/src/common/aidl-binder.c
 +++ b/src/common/aidl-binder.c
 @@ -166,6 +166,13 @@ enum {
@@ -24,7 +26,18 @@ index 37fd165..f744e92 100644
  enum {
      DEVICE_ADDRESS_ID = 0,
      DEVICE_ADDRESS_MAC = 1,
-@@ -1300,6 +1307,15 @@ static void write_port_config(GBinderWriter *w, const struct aidl_port_config *c
+@@ -1238,7 +1245,9 @@ char *aidl_audio_module_get_vendor_parameters(aidl_audio_module *m, const char *
+     g_strfreev(items);
+ 
+     if (!out)
+-        return NULL;
++        /* The HAL does not know the key. module-droid-hidl puts the result into a D-Bus message
++         * as it is, and libdbus aborts on NULL. */
++        return pa_xstrdup("");
+ 
+     char *ret = pa_xstrdup(out->str);
+     g_string_free(out, TRUE);
+@@ -1300,6 +1309,15 @@ static void write_port_config(GBinderWriter *w, const struct aidl_port_config *c
  
          write_union_header(&p, PORT_EXT_DEVICE);
          gbinder_writer_append_parcelable(&p, blob, size);
@@ -40,7 +53,7 @@ index 37fd165..f744e92 100644
      } else {
          write_union_header(&p, PORT_EXT_UNSPECIFIED);
          gbinder_writer_append_bool(&p, FALSE);
-@@ -1472,7 +1488,7 @@ int aidl_audio_module_reset_port_config(aidl_audio_module *m, int config_id) {
+@@ -1472,7 +1490,7 @@ int aidl_audio_module_reset_port_config(aidl_audio_module *m, int config_id) {
  int aidl_audio_module_create_patch(aidl_audio_module *m,
                                     const int *source_port_config_ids, int n_sources,
                                     const int *sink_port_config_ids, int n_sinks,
@@ -49,7 +62,7 @@ index 37fd165..f744e92 100644
      GBinderWriter w, p;
      GBinderReader r, rp;
      GBinderLocalRequest *req;
-@@ -1502,8 +1518,15 @@ int aidl_audio_module_create_patch(aidl_audio_module *m,
+@@ -1502,8 +1520,15 @@ int aidl_audio_module_create_patch(aidl_audio_module *m,
          goto out;
  
      if (gbinder_reader_start_parcelable(&r, &rp, &non_null) && non_null) {
@@ -65,7 +78,7 @@ index 37fd165..f744e92 100644
          gbinder_reader_finish_parcelable(&rp);
      } else
          err = -EIO;
-@@ -1729,8 +1752,7 @@ static aidl_audio_stream *stream_open(aidl_audio_module *m, int direction,
+@@ -1729,8 +1754,7 @@ static aidl_audio_stream *stream_open(aidl_audio_module *m, int direction,
          write_null(&args);   /* offloadInfo */
      } else
          write_sink_metadata(&args, params);
