@@ -19,3 +19,8 @@ blanc:
   # The stock sound HAL is AIDL only. Without this, the module picks libhardware because
   # audio_policy_configuration.xml exists, and crashes on the missing create_audio_patch.
   PulseaudioModulesDroid_ExtraCardArgs: backend=aidl
+  # Camera flash LED. FlashlightBackend: camera-hal would be nicer, but ayatana-indicator-power only
+  # looks for the camera provider "internal/0", and this one is "vendor_qti/0".
+  FlashlightSysfsPath: /sys/class/leds/yellow:flash-0/brightness
+  FlashlightSimpleEnableValue: "128"
+  FlashlightSimpleDisableValue: "0"
