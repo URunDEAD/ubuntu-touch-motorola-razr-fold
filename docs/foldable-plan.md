@@ -14,7 +14,7 @@ Small is days, medium is weeks, large is months, for one person.
 | eSIM | lpac needs its QRTR driver; no UI | small, UI medium |
 | NFC tags | AIDL plugin exists | small |
 | Hinge angle | sensorfw has no adaptor | small |
-| Fixed 120 Hz | No mode switching in the stack | small to medium |
+| Fixed 120 Hz | Done: set through the vendor's display service before the compositor starts | |
 | Wired monitor | Output unconfirmed | small to medium |
 | Pen as pointer | Zero axis resolution; Mir ignores tablets | small with a uinput helper |
 | Display handover on fold | Display, touch and shell changes | medium to large |

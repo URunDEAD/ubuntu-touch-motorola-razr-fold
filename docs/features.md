@@ -130,11 +130,11 @@ Evidence is what stock Android exposes on the phone. It shows the hardware is th
 
 | Feature | Status | Evidence on the phone |
 |---|---|---|
-| Inner display | works | 2232x2484; modes up to 120 Hz seen, assignment to panel to confirm |
+| Inner display | works | 2232x2484, up to 120 Hz |
 | Cover display | todo (switched off at start; the system uses the inner display only) | 1080x2520; modes up to 165 Hz seen, assignment to panel to confirm |
 | Switching displays on fold and unfold | partial (simulated: folding turns the inner display off and unfolding turns it on) | Android device states; `MotFlip_LID` |
 | Hinge angle and postures | todo | `Hinge Angle` sensor |
-| High and variable refresh rate | todo | 24, 30, 60, 90, 120 and 165 Hz modes listed |
+| High and variable refresh rate | partial (inner display fixed at 120 Hz: an animation in an app draws 120 frames per second; an idle display draws only a few. The rate does not adapt; power use not measured) | 24, 30, 60, 90, 120 and 165 Hz modes listed |
 | HDR | todo | HDR types reported by the display |
 | Pen: position and pressure | todo | stylus input device, 4096 pressure levels |
 | Pen: tilt | todo | stylus input device, -90 to 90 on both axes |

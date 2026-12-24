@@ -1,0 +1,47 @@
+Subject: Pass the display's frame rate on to Qt
+
+The app plugin reads the frame rate from Mir but does not report it, so Qt assumes 60 Hz. At 120 Hz
+every animation in every app then runs at double speed. Lomiri's own plugin (qtmir) does report it.
+
+Applies to UBports' qtubuntu, commit b4f0209, the version in 24.04-2.x build 205.
+
+diff --git a/src/ubuntumirclient/qmirclientscreen.cpp b/src/ubuntumirclient/qmirclientscreen.cpp
+index f65a0c9..6e8964c 100644
+--- a/src/ubuntumirclient/qmirclientscreen.cpp
++++ b/src/ubuntumirclient/qmirclientscreen.cpp
+@@ -222,7 +222,13 @@ void QMirClientScreen::updateMirOutput(const MirOutput *output)
+     mNativeGeometry.setWidth(mir_output_mode_get_width(mode));
+     mNativeGeometry.setHeight(mir_output_mode_get_height(mode));
+ 
+-    mRefreshRate = mir_output_mode_get_refresh_rate(mode);
++    const qreal refreshRate = mir_output_mode_get_refresh_rate(mode);
++    if (mRefreshRate != refreshRate) {
++        mRefreshRate = refreshRate;
++        // Not yet there when called from the constructor.
++        if (screen())
++            QWindowSystemInterface::handleScreenRefreshRateChange(screen(), refreshRate);
++    }
+ 
+     // UI scale & DPR
+     mScale = mir_output_get_scale_factor(output);
+diff --git a/src/ubuntumirclient/qmirclientscreen.h b/src/ubuntumirclient/qmirclientscreen.h
+index a9a4db5..32a94b1 100644
+--- a/src/ubuntumirclient/qmirclientscreen.h
++++ b/src/ubuntumirclient/qmirclientscreen.h
+@@ -64,6 +64,7 @@ public:
+     QRect geometry() const override { return mGeometry; }
+     QRect availableGeometry() const override { return mGeometry; }
+     QSizeF physicalSize() const override { return mPhysicalSize; }
++    qreal refreshRate() const override { return mRefreshRate > 0 ? mRefreshRate : QPlatformScreen::refreshRate(); }
+     QDpi logicalDpi() const override;
+     Qt::ScreenOrientation nativeOrientation() const override { return mNativeOrientation; }
+     Qt::ScreenOrientation orientation() const override { return mNativeOrientation; }
+@@ -99,7 +100,7 @@ private:
+     Qt::ScreenOrientation mCurrentOrientation;
+     QImage::Format mFormat;
+     int mDepth;
+-    qreal mRefreshRate;
++    qreal mRefreshRate = 0;
+     MirFormFactor mFormFactor;
+     float mScale;
+     int mOutputId;

@@ -49,7 +49,7 @@ helper="$work/cargo/aarch64-unknown-linux-musl/release/blanc-boot"
 (cd "$top/rootfs/hwc-inner-only" && cargo build --release --locked --quiet)
 (cd "$top/rootfs/connectivity-native" && cargo build --release --locked --quiet)
 
-# This one is linked against the libraries that are in the image.
+# These are linked against the libraries that are in the image.
 libs="$work/imagelibs" from=./usr/lib/aarch64-linux-gnu
 rm -rf "$libs"; mkdir -p "$libs"
 tar -xf "$work/dl/$(awk '$2 ~ /^ubuntu-touch/ {print $2}' "$top/rootfs/sources.txt")" -C "$libs" --strip-components=4 --wildcards \
@@ -57,7 +57,9 @@ tar -xf "$work/dl/$(awk '$2 ~ /^ubuntu-touch/ {print $2}' "$top/rootfs/sources.t
 ln -s libgbinder.so.1 "$libs/libgbinder.so"
 ln -s libglib-2.0.so.0 "$libs/libglib-2.0.so"
 ln -s libc.so.6 "$libs/libc.so"
-(cd "$top/rootfs/absent-services" && cargo rustc --release --locked --quiet -- -L "$libs")
+for c in absent-services display-rate; do
+    (cd "$top/rootfs/$c" && cargo rustc --release --locked --quiet -- -L "$libs")
+done
 
 tree="$work/tree" ov="$work/overlay"
 rm -rf "$ov"
@@ -70,7 +72,9 @@ install -D -m755 "$helper" "$ov/usr/libexec/blanc/blanc-boot"
 install -D -m644 "$work/cargo/aarch64-unknown-linux-gnu/release/libhwc_inner_only.so" "$ov/usr/lib/aarch64-linux-gnu/libhwc_inner_only.so"
 install -D -m644 "$work/cargo/aarch64-unknown-linux-gnu/release/libconnectivity_native.so" "$ov/usr/share/halium-overlay/vendor/lib64/libcom.android.tethering.connectivity_native.so"
 install -D -m755 "$work/dl/vndservicemanager" "$ov/usr/share/halium-overlay/vendor/bin/vndservicemanager"
-install -D -m755 "$work/cargo/aarch64-unknown-linux-gnu/release/blanc-absent-services" "$ov/usr/libexec/blanc/blanc-absent-services"
+for b in blanc-absent-services blanc-display-rate; do
+    install -D -m755 "$work/cargo/aarch64-unknown-linux-gnu/release/$b" "$ov/usr/libexec/blanc/$b"
+done
 mkdir -p "$ov/usr/share/blanc/ssh"
 printf '%s\n' "$key" >"$ov/usr/share/blanc/ssh/phablet"
 [ "$STAGE" = ui ] || : >"$ov/usr/share/blanc/hold-ui"

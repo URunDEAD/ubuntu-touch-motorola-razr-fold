@@ -16,8 +16,9 @@ tested from memory too, including a second start; it has never been written to t
 | `blanc-boot` | [Rust helper](../rootfs/blanc-boot): write guard, Android mounts, USB network, first clock offset |
 | `hwc-inner-only` | [Rust library](../rootfs/hwc-inner-only): shows the compositor only the inner display and switches the cover display off |
 | `absent-services` | [Rust program](../rootfs/absent-services): answers for Android services the drivers wait for |
+| `display-rate` | [Rust program](../rootfs/display-rate): sets the inner display to 120 Hz before the compositor starts |
 | `connectivity-native` | [Rust library](../rootfs/connectivity-native): stand-in the modem's network daemon is linked against |
-| Patched packages | [`rootfs/patches`](../rootfs/patches/README.md): camera and sound fixes, passed in as `LOCAL_DEBS` |
+| Patched packages | [`rootfs/patches`](../rootfs/patches/README.md): camera, sound and frame rate fixes, passed in as `LOCAL_DEBS` |
 | Vendor, odm, module partitions | The phone's own stock partitions, mounted read-only. Not in the image and not in this repository |
 
 Exact addresses and SHA-256 sums are in [`rootfs/sources.txt`](../rootfs/sources.txt). For the first two, the MD5 also matches the
