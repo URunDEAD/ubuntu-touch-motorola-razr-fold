@@ -72,10 +72,12 @@ fn lock_disks() -> usize {
 fn load_modules() {
     let read = |n: &str| fs::read_to_string(format!("{MODULES}/{n}")).unwrap_or_default();
     let order = modules::load_order(&read("modules.load.recovery"), &read("modules.dep"), &read("modules.blocklist"));
-    let (mut ok, total, empty) = (0, order.len(), cstr(""));
+    let cmdline = fs::read_to_string("/proc/cmdline").unwrap_or_default();
+    let (mut ok, total) = (0, order.len());
     for m in &order {
+        let options = cstr(&modules::options(m, &cmdline));
         let r = File::open(format!("{MODULES}/{m}"))
-            .and_then(|f| os(unsafe { libc::syscall(libc::SYS_finit_module, f.as_raw_fd(), empty.as_ptr(), 0) }));
+            .and_then(|f| os(unsafe { libc::syscall(libc::SYS_finit_module, f.as_raw_fd(), options.as_ptr(), 0) }));
         match r {
             Ok(()) => ok += 1,
             Err(e) if e.raw_os_error() == Some(libc::EEXIST) => ok += 1,

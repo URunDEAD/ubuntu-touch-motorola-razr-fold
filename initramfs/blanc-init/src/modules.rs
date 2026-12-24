@@ -30,6 +30,15 @@ pub fn load_order(load: &str, dep: &str, blocklist: &str) -> Vec<String> {
     out
 }
 
+/// Options for one module from the kernel command line (`module.option=value`), as Android's
+/// libmodprobe collects them. The bootloader names the attached display panels this way.
+pub fn options(file: &str, cmdline: &str) -> String {
+    let name = canonical(file);
+    let mine = |w: &&str| w.split('=').next().and_then(|k| k.split_once('.')).is_some_and(|(m, _)| canonical(m) == name);
+    let found: Vec<&str> = cmdline.split_whitespace().filter(mine).filter_map(|w| Some(w.split_once('.')?.1)).collect();
+    found.join(" ")
+}
+
 fn visit<'a>(
     m: &'a str,
     deps: &HashMap<&'a str, Vec<&'a str>>,
@@ -60,6 +69,13 @@ mod tests {
     #[test]
     fn blocked_modules_are_skipped() {
         assert_eq!(load_order("bad-one.ko\nok.ko\n", "", "blocklist bad_one\n"), ["ok.ko"]);
+    }
+
+    #[test]
+    fn options_come_from_the_command_line() {
+        let c = "quiet msm_drm.dsi_display0=qcom,a.b: msm-drm.x=1 msm_drm2.y=2 androidboot.msm_drm=3 msm_drm.flag";
+        assert_eq!(options("msm_drm.ko", c), "dsi_display0=qcom,a.b: x=1 flag");
+        assert_eq!(options("other.ko", c), "");
     }
 
     #[test]
