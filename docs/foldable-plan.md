@@ -1,0 +1,29 @@
+# Foldable and extra features: expected effort
+
+From reading source code; nothing here has been tested. Assumes a port that already boots.
+Small is days, medium is weeks, large is months, for one person.
+
+| Feature | Main gap | Effort |
+|---|---|---|
+| Touch | Closed vendor service must run in the container; **blocks everything else** | small to medium |
+| Inner display only, tablet layout | Hide the cover panel at first: Mir would treat it as an external monitor | small |
+| Wired and wireless charging | Mostly handled in firmware | none to small |
+| Fingerprint | AIDL support exists in biometryd | small |
+| Reverse charging, charge limit | Kernel controls exist, no settings UI | small |
+| Dual SIM, 5G | ofono AIDL code exists | small to medium |
+| eSIM | lpac needs its QRTR driver; no UI | small, UI medium |
+| NFC tags | AIDL plugin exists | small |
+| Hinge angle | sensorfw has no adaptor | small |
+| Fixed 120 Hz | No mode switching in the stack | small to medium |
+| Wired monitor | Output unconfirmed | small to medium |
+| Pen as pointer | Zero axis resolution; Mir ignores tablets | small with a uinput helper |
+| Display handover on fold | Display, touch and shell changes | medium to large |
+| Selfie, ultrawide and telephoto cameras | Fold state and hidden camera ids | medium to large |
+| Always-on display | Only the lowest layer supports it | medium |
+| Pen pressure, tilt, hover in apps | No tablet support in Mir | large |
+| Variable refresh, HDR | No path through the stack | large |
+| Face unlock, LE Audio | No backend | large |
+| UWB | Hardware present; no Ubuntu Touch stack assessed | unknown |
+| NFC payments, satellite | No usable stack | unrealistic |
+
+Never write to the charger's `force_*`, `addr`/`data` or `fg_operation` files: they are factory controls.
