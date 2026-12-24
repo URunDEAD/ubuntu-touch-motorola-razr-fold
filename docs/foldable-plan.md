@@ -1,6 +1,6 @@
 # Foldable and extra features: expected effort
 
-From reading source code; nothing here has been tested. Assumes a port that already boots.
+Estimated from source code before the first boot. For what has been tested since, see [features.md](features.md).
 Small is days, medium is weeks, large is months, for one person.
 
 | Feature | Main gap | Effort |

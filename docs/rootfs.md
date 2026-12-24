@@ -1,7 +1,6 @@
 # Root filesystem
 
-Everything above the kernel for a first Ubuntu Touch 24.04-2.x boot. **Nothing here has run on the phone yet.**
-Statements about boot behaviour come from reading the scripts and the stock firmware (build `W3WB36.36-80-3`), unless marked otherwise.
+Everything above the kernel. Stage `ui` boots on the phone from memory (route A, build 123-2). Route B has never been tried.
 
 ## Pieces
 
@@ -13,7 +12,11 @@ Statements about boot behaviour come from reading the scripts and the stock firm
 | Sound modules, libgbinder | Two newer UBports packages that speak the AIDL sound HAL |
 | `vndservicemanager` | UBports' build. The stock one aborts when SELinux is off |
 | Phone-specific files | [`overlay/system`](../overlay/system), copied to `/` |
-| `blanc-boot` | [Rust helper](../rootfs/blanc-boot): write guard, Android mounts, USB network |
+| `blanc-boot` | [Rust helper](../rootfs/blanc-boot): write guard, Android mounts, USB network, first clock offset |
+| `hwc-inner-only` | [Rust library](../rootfs/hwc-inner-only): shows the compositor only the inner display and switches the cover display off |
+| `absent-services` | [Rust program](../rootfs/absent-services): answers for Android services the drivers wait for |
+| `connectivity-native` | [Rust library](../rootfs/connectivity-native): stand-in the modem's network daemon is linked against |
+| Patched packages | [`rootfs/patches`](../rootfs/patches/README.md): camera and sound fixes, passed in as `LOCAL_DEBS` |
 | Vendor, odm, module partitions | The phone's own stock partitions, mounted read-only. Not in the image and not in this repository |
 
 Exact addresses and SHA-256 sums are in [`rootfs/sources.txt`](../rootfs/sources.txt). For the first two, the MD5 also matches the
@@ -52,10 +55,10 @@ The image starts only as much as `STAGE` allows. A held stage can be released ov
 
 ## How the image reaches the phone
 
-**Route A, memory only (do this first).** The initramfs opens the USB network, receives `ubuntu.img` into a tmpfs (about 3.3 GiB of real data,
+**Route A, memory only (works: `tools/ram-boot-ubuntu`).** The initramfs opens the USB network, receives `ubuntu.img` into a tmpfs (about 3.3 GiB of real data,
 the file is sparse), and uses a second tmpfs as `/userdata`. Nothing on flash is written, and a power cycle returns to Android.
 `blanc-boot` notices that `/userdata` is not on flash and write-protects every disk. Nothing survives a restart, so build the image with the wanted
-`STAGE` instead of using the marker files. This needs initramfs support that does not exist yet.
+`STAGE` instead of using the marker files.
 
 **Route B, on userdata.** `MAKE_USERDATA=1` also makes `userdata.img`, an 8 GiB ext4 filesystem that contains `ubuntu.img`. Writing it
 **destroys all user data**, needs the owner's explicit approval, and is blocked by [safety rule 2](safety.md) until a stock package for the installed
@@ -94,8 +97,8 @@ It does **not** stop kernel code that submits its own writes, for example throug
 | Same script | Creates `/userdata/.fscrypt` and may delete `/userdata/cache` | Accepted: only inside our own userdata |
 | Android `init`, `mount_all`, formattable partitions | Stock would format userdata, metadata, logks and prodpersist if unreadable | Halium 16 replaces `mount_all` (its `init` holds the message "ignoring mount for formattable partition" and no formatting tool). The guard is a second barrier |
 | Android `vold` | Contains `make_f2fs` | Halium's patch removes the encrypted-userdata path; partitions are write-protected |
-| `rmt_storage` | Writes modem calibration and identity: `modemst1`, `modemst2`, `fsc` | Not started (vendor file replaced). Mobile network stays off |
-| `init.oem.hw.sh` | Writes hardware settings and counters to `hw`/`utags` through a kernel driver | Write-protected. **Not proven**: the driver's source was not checked |
+| `rmt_storage` | Writes modem calibration and identity: `modemst1`, `modemst2`, `fsc` | In route A it works on copies in memory. Route B still needs a decision |
+| `init.oem.hw.sh` | Writes hardware settings and counters to `hw`/`utags` through a kernel driver | In route A it works on copies in memory. `hw` is unchanged after many boots; `utags` changes between boots, and Android ran in between |
 | `init.mmi.touch.sh`, `touchUpg` | Can reflash the touch controller; counts failures in the settings partition | Replaced by an empty script |
 | `init.mmi.wls.sh` | Asks the wireless charging chip to update its firmware after every boot | Replaced by an empty script |
 | Android `init`, reboot to recovery or bootloader | Writes a command to `misc`. `init.mmi.rc` does this if modem detection fails | Write-protected |
@@ -114,12 +117,23 @@ To allow a partition, list its name in `/usr/share/blanc/write-allow` in the ove
 
 - Inner display only. Grid unit **21** (stock density 420 / 160 x 8), about 106 x 118 units. 18 shows more, 24 is larger.
   The cover display has the same density, so 21 fits it too.
-- The composer (AIDL version 4) and the gralloc mapper (version 5, `mapper.qti.so`) are newer than those most ports use. Whether Mir and
-  libhybris drive them is the biggest open question above the kernel.
 - Cover touch, both pens and the helper touchpads are hidden from libinput for now (`71-blanc.rules`).
 - Sensors and vibration wait for the vendor services `vendor.sensors-hal-multihal` and `vendor.qti.vibrator`.
 - Bluetooth needs `hci_vhci.ko` from our kernel build: pass it as `HCI_VHCI=`.
-- Sound: the stock HAL is AIDL only. The newer UBports modules support that; untested here.
+- Sound: the stock HAL is AIDL only. The newer UBports modules support that, with [a fix for recording](../rootfs/patches/README.md). The HAL
+  keeps the streams of a crashed sound server, so `blanc-audio-hal.path` restarts it then.
+
+## Lessons from the first boots
+
+- **Drivers that wait forever.** Some vendor programs wait without a limit for services of Android's system server. The GPS driver does it
+  on the thread that reads the modem's answers, which looks like a dead modem. Look for `Waited one second for` in `logcat`.
+- **The cover display blocks sleep.** The bootloader leaves it on, and the display driver then refuses every suspend. The composer believes it is
+  off, so it has to be switched on, given one black frame, and switched off.
+- **Clock.** The clock chip cannot be set; Android keeps an offset in `ats_2` on `persist`. The vendor's `time_daemon` sets the system clock to
+  the image's build date at start, so it runs without `CAP_SYS_TIME`.
+- **Brightness.** repowerd takes the first backlight it finds, which is the cover display's. Its unit sees only the inner one.
+- **Order.** The location service looks for the GPS driver only once, so it starts after it.
+- **Sleep and USB.** The charger and the USB controller keep the phone awake while a cable is attached.
 
 ## Touch needs a different program than expected
 
@@ -139,9 +153,11 @@ To allow a partition, list its name in `/usr/share/blanc/write-allow` in the ove
 | SELinux | domain `odm_tsc`; types `thp_device`, `vendor_touch_data_file`. No checks in its code were found, so it should run with SELinux off | domains `hal_mottouch_default`, `hal_motstylus_default`; needs only the service manager |
 
 All of this is in the vendor partition and its `.rc` files are left unchanged, so the container should start it. `/data` must be writable, which it is
-(it lives in `/userdata/android-data`).
+(it lives in `/userdata/android-data`). Confirmed: it runs, and the interface receives its touches.
 
 ## Likely first-boot failures, in order
+
+Written before the first boot; kept as a checklist.
 
 Watch USB from the computer with `sudo dmesg -w`. "Serial" is the journal on `/dev/ttyACM*`.
 
@@ -163,7 +179,7 @@ Watch USB from the computer with `sudo dmesg -w`. "Serial" is the journal on `/d
 | 14 | Picture on the wrong or on both displays | The cover panel appears as a second display | Compare `/sys/class/drm/card0-DSI-*/{status,dpms}`; display 0 of the composer is the inner panel |
 | 15 | Picture, but no touch | `odm_tsc` or `goodix_brl_thp` not running | `lsmod \| grep goodix`; `getprop init.svc.odm_tsc`; `ls -l /dev/thp /dev/input_agent`; `sudo test_input` or `sudo od -tx1 /dev/input/eventN` for the `gdix_input_agent` device |
 | 16 | Touch works, but apps close at once | AppArmor rules or static TLS space | `dmesg \| grep DENIED`; look for "cannot allocate memory in static TLS block" |
-| 17 | No sound, Bluetooth, sensors or mobile network | Expected at first | `systemctl status pulseaudio --user`, `bluebinder`, `sensorfwd`. Mobile network is off on purpose |
+| 17 | No sound, Bluetooth, sensors or mobile network | A service gave up before its driver was ready | `systemctl status pulseaudio --user`, `bluebinder`, `sensorfwd`, `ofono` |
 
 ## Credits
 

@@ -4,31 +4,35 @@ The target for this port. A feature is only marked working after a recorded test
 
 Status: `todo`, `partial`, `works`, `n/a` (hardware absent), `blocked` (outside this port).
 
+State of 2026-12-24, build 123-2, Ubuntu Touch running from memory. Tests were done over USB, without a person at the phone:
+touches and key presses were injected, and nobody has looked at, listened to or felt anything yet. `partial` means that the
+part named in the row was measured and the rest was not.
+
 ## Part 1: Ubuntu Touch device checklist (first priority)
 
 ### Actors
 
 | Feature | Status |
 |---|---|
-| Manual brightness | todo |
-| Torchlight | todo |
-| Vibration | todo |
-| Notification LED | todo (none documented; to confirm) |
+| Manual brightness | works (measured at the display driver) |
+| Torchlight | works |
+| Vibration | partial (reaches the driver; nobody has felt it) |
+| Notification LED | partial (the driver accepts red, green and blue; nobody has looked for a light) |
 
 ### Camera
 
 | Feature | Status |
 |---|---|
-| Flashlight | todo |
-| Photo | todo |
-| Video | todo |
-| Switching between cameras | todo |
+| Flashlight | works |
+| Photo | works |
+| Video | works (1440x1080 with sound) |
+| Switching between cameras | works |
 
 ### Cellular
 
 | Feature | Status |
 |---|---|
-| Carrier info, signal strength | todo |
+| Carrier info, signal strength | todo (needs a SIM; both modems are online) |
 | Data connection | todo |
 | Incoming, outgoing calls | todo |
 | LTE calling (VoLTE) | todo |
@@ -51,8 +55,8 @@ Status: `todo`, `partial`, `works`, `n/a` (hardware absent), `blocked` (outside 
 
 | Feature | Status |
 |---|---|
-| Boot into UI | todo |
-| Hardware video playback | todo |
+| Boot into UI | works |
+| Hardware video playback | partial (6 of 7 runs played to the end, 1 did not start; picture not looked at) |
 
 ### Misc
 
@@ -60,14 +64,14 @@ Status: `todo`, `partial`, `works`, `n/a` (hardware absent), `blocked` (outside 
 |---|---|
 | AppArmor patches | todo |
 | Anbox patches | n/a (deprecated) |
-| Battery percentage | todo |
+| Battery percentage | works |
 | Offline charging | todo |
-| Online charging | todo |
+| Online charging | partial (charger and level are reported; charging was not timed) |
 | Wireless charging | todo |
 | Recovery image | todo |
 | Reset to factory defaults | todo |
 | SD card storage | n/a (no slot) |
-| RTC time | todo |
+| RTC time | works (first offset taken from Android) |
 | Shutdown / Reboot | todo |
 | Wireless external monitor | todo |
 | Waydroid | todo |
@@ -76,22 +80,22 @@ Status: `todo`, `partial`, `works`, `n/a` (hardware absent), `blocked` (outside 
 
 | Feature | Status |
 |---|---|
-| Bluetooth | todo |
+| Bluetooth | partial (finds devices; pairing and sound not tested) |
 | Flight mode | todo |
 | Hotspot | todo |
-| NFC | todo |
-| WiFi | todo |
+| NFC | partial (service and chip run; no tag tested) |
+| WiFi | partial (finds networks; never connected) |
 
 ### Sensors
 
 | Feature | Status |
 |---|---|
-| Automatic brightness | todo |
-| Fingerprint reader | todo |
-| GPS | todo |
-| Proximity | todo |
-| Rotation | todo |
-| Touchscreen | todo |
+| Automatic brightness | partial (dims in a dark room; more light not tested) |
+| Fingerprint reader | partial (service and driver talk to each other; no finger enrolled) |
+| GPS | works (position after about 10 s, accurate to 4 m; satellite data was fresh, a cold start is untested) |
+| Proximity | partial (sensor delivers values; not tested in a call) |
+| Rotation | partial (sensor delivers values; turning the screen not tested) |
+| Touchscreen | partial (the interface reacts to injected touches; no finger yet) |
 | Double touch to wake | todo |
 
 ### Sound
@@ -99,18 +103,26 @@ Status: `todo`, `partial`, `works`, `n/a` (hardware absent), `blocked` (outside 
 | Feature | Status |
 |---|---|
 | Earphones | todo (USB-C digital or Bluetooth; no headphone jack) |
-| Loudspeaker | todo |
-| Microphone | todo |
-| Volume control | todo |
+| Loudspeaker | partial (plays; nobody has listened) |
+| Microphone | works (sound is in the recordings) |
+| Volume control | works |
 | FM radio | n/a (not supported) |
 
 ### USB
 
 | Feature | Status |
 |---|---|
-| MTP access | todo |
-| ADB access | todo |
+| MTP access | todo (off while running from memory: USB is the only way in) |
+| ADB access | todo (same reason) |
 | Wired external monitor | todo (DisplayPort over USB-C, connector `DP-1` present) |
+
+### Not on the list, but tested
+
+| Feature | Status |
+|---|---|
+| Sleep | partial (5 of 5 sleeps started by hand, woken by the clock; sleeping by itself needs the cable unplugged) |
+| Power key, volume keys | works |
+| Sound comes back after a crash of the sound server | works |
 
 ## Part 2: Razr Fold features (second priority)
 
@@ -118,9 +130,9 @@ Evidence is what stock Android exposes on the phone. It shows the hardware is th
 
 | Feature | Status | Evidence on the phone |
 |---|---|---|
-| Inner display | todo | 2232x2484; modes up to 120 Hz seen, assignment to panel to confirm |
-| Cover display | todo | 1080x2520; modes up to 165 Hz seen, assignment to panel to confirm |
-| Switching displays on fold and unfold | todo | Android device states; `MotFlip_LID` |
+| Inner display | works | 2232x2484; modes up to 120 Hz seen, assignment to panel to confirm |
+| Cover display | todo (switched off at start; the system uses the inner display only) | 1080x2520; modes up to 165 Hz seen, assignment to panel to confirm |
+| Switching displays on fold and unfold | partial (simulated: folding turns the inner display off and unfolding turns it on) | Android device states; `MotFlip_LID` |
 | Hinge angle and postures | todo | `Hinge Angle` sensor |
 | High and variable refresh rate | todo | 24, 30, 60, 90, 120 and 165 Hz modes listed |
 | HDR | todo | HDR types reported by the display |
@@ -131,7 +143,7 @@ Evidence is what stock Android exposes on the phone. It shows the hardware is th
 | Pen on the cover display | todo | second stylus device; Motorola documents pen support on both displays |
 | Touch strip or touchpad mode | todo | `moto_foldable_touchpad`; purpose to confirm |
 | All rear and front cameras | todo | 7 camera HAL devices, some may be logical |
-| Fingerprint reader | todo | `goodix_fod_mmi`; location to confirm |
+| Fingerprint reader | partial (service and driver talk to each other; no finger enrolled) | in the power key |
 | Face unlock | todo | face HAL and feature flag |
 | eSIM | todo | eUICC feature flags |
 | 5G | todo | to confirm |
@@ -142,8 +154,8 @@ Evidence is what stock Android exposes on the phone. It shows the hardware is th
 | Reverse wireless charging | todo | Motorola power-share HAL |
 | Fast wired charging | todo | 80 W per Motorola |
 | Desktop mode on an external display | todo | Motorola mobile desktop package |
-| Barometer, compass, step counter | todo | sensors listed |
+| Barometer, compass, step counter | partial (barometer and compass deliver values) | sensors listed |
 | Lift, flip and chop gestures | todo | Motorola sensors listed |
 | Two-cell battery reporting | todo | `main_battery` and `flip_battery` |
-| AI key | todo | reported to be a plain key sending `KEY_SEARCH`; to confirm |
+| AI key | partial (sends `KEY_SEARCH`; nothing uses it yet) | reported to be a plain key sending `KEY_SEARCH`; to confirm |
 | Phone case detection | todo | `phone_case_hall_sensor` |
