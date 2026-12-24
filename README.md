@@ -14,3 +14,9 @@ Work in progress. **Nothing here boots Ubuntu Touch yet.** Do not flash anything
 | First RAM-booted image | Not started |
 
 This is an independent project, not affiliated with Motorola, UBports or Canonical.
+
+## Tools
+
+- `tools/pfastboot`: guarded `fastboot`, read-only plus RAM boot. Test with `tools/test-pfastboot`.
+- `tools/build-baseline-kernel`: builds the phone's exact kernel commit, unmodified.
+- `tools/kmicheck` (Rust): checks that prebuilt vendor modules will load on a rebuilt kernel.
