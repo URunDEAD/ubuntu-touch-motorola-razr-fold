@@ -1,7 +1,12 @@
-//! Starts Ubuntu Touch entirely from memory. Nothing on flash is mounted here or written.
+//! Starts Ubuntu Touch, in one of three ways:
 //!
-//! The computer sends the root image as an LZ4 frame to TCP port 9100, then creates /tmp/go.
-//! This does what Halium's initramfs does with writable paths, with /userdata as a tmpfs.
+//! - From memory: the computer sends the root image as an LZ4 frame to TCP port 9100, then creates
+//!   /tmp/go. /userdata is a tmpfs. Nothing on flash is mounted here or written.
+//! - Installed: /userdata is the phone's `userdata` partition and contains `ubuntu.img`. This is the
+//!   only partition that gets unlocked, and only if it holds an installation already.
+//! - Trial: like installed, but the computer sends the content of `userdata`. Nothing on flash is used.
+//!
+//! This does what Halium's initramfs does with writable paths.
 
 use crate::{busybox, check, log, os, reboot};
 use std::ffi::CString;
@@ -15,12 +20,36 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const IMAGE: &str = "/img/ubuntu.img";
+/// The root image's name on an installed /userdata.
+const INSTALLED: &str = "ubuntu.img";
 const ROOT: &str = "/root";
 /// Reboot after this long unless /run/blanc-keep exists, so a hung boot frees itself.
 const FAILSAFE_SECS: u32 = 1200;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Mode {
+    Memory,
+    Trial,
+    Installed,
+}
+
+/// `blanc.ram=<stage>`, `blanc.trial=<stage>` or `blanc.disk=<stage>`. An unknown stage is an error of
+/// the person who started this, so nothing is started then.
+pub fn requested(cmdline: &str) -> Option<(Mode, &str)> {
+    cmdline.split_whitespace().find_map(|w| {
+        let (key, stage) = w.split_once('=')?;
+        let mode = match key {
+            "blanc.ram" => Mode::Memory,
+            "blanc.trial" => Mode::Trial,
+            "blanc.disk" => Mode::Installed,
+            _ => return None,
+        };
+        matches!(stage, "storage" | "container" | "ui").then_some((mode, stage))
+    })
+}
 
 #[derive(Debug, PartialEq)]
 pub struct Entry {
@@ -179,10 +208,55 @@ fn receive() -> io::Result<()> {
     }
 }
 
-fn switch(stage: &str) -> io::Result<()> {
+/// The whole disk and the partition that carries the name `userdata`.
+fn find_userdata() -> io::Result<(String, String)> {
+    for e in fs::read_dir("/sys/class/block")? {
+        let path = e?.path();
+        if fs::read_to_string(path.join("uevent"))?.lines().any(|l| l == "PARTNAME=userdata") {
+            let real = fs::canonicalize(&path)?;
+            let name = |p: Option<&Path>| p.and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
+            if let (Some(disk), Some(part)) = (name(real.parent()), name(Some(&real))) {
+                return Ok((disk, part));
+            }
+        }
+    }
+    Err(io::Error::new(io::ErrorKind::NotFound, "no userdata partition"))
+}
+
+/// Mounts the installed /userdata. It is unlocked only after a read-only look has found our image:
+/// Android's own userdata is f2fs, so this stops at the first mount there.
+fn mount_installed(at: &str) -> io::Result<()> {
+    let (disk, part) = find_userdata()?;
+    let node = format!("/dev/{part}");
+    mount(&node, at, "ext4", libc::MS_RDONLY, "noload")?;
+    let found = Path::new(&format!("{at}/{INSTALLED}")).is_file();
+    run(&["umount", at])?;
+    if !found {
+        return Err(io::Error::other(format!("no {INSTALLED} on {node}")));
+    }
+    for d in [&disk, &part] {
+        crate::set_read_only(d, false)?;
+    }
+    mount(&node, at, "ext4", libc::MS_NOATIME | libc::MS_NOSUID | libc::MS_NODEV, "")
+}
+
+fn switch(mode: Mode, stage: &str) -> io::Result<()> {
     fs::create_dir_all(ROOT)?;
-    run(&["mount", "-t", "ext4", "-o", "loop,rw", IMAGE, ROOT])?;
-    mount("userdata", &format!("{ROOT}/userdata"), "tmpfs", 0, "mode=0755,size=4g")?;
+    if mode == Mode::Memory {
+        run(&["mount", "-t", "ext4", "-o", "loop,rw", IMAGE, ROOT])?;
+        mount("userdata", &format!("{ROOT}/userdata"), "tmpfs", 0, "mode=0755,size=4g")?;
+    } else {
+        const AT: &str = "/data";
+        fs::create_dir_all(AT)?;
+        if mode == Mode::Trial {
+            run(&["mount", "-t", "ext4", "-o", "loop,rw,noatime,nosuid,nodev", IMAGE, AT])?;
+        } else {
+            mount_installed(AT)?;
+        }
+        // Read-only, as on every Ubuntu Touch phone: what must change is listed in writable-paths.
+        run(&["mount", "-t", "ext4", "-o", "loop,ro", &format!("{AT}/{INSTALLED}"), ROOT])?;
+        mount(AT, &format!("{ROOT}/userdata"), "", libc::MS_MOVE, "")?;
+    }
     mount("run", &format!("{ROOT}/run"), "tmpfs", libc::MS_NOSUID | libc::MS_NODEV, "mode=0755")?;
     if matches!(stage, "container" | "ui") {
         File::create(format!("{ROOT}/userdata/.blanc-container"))?;
@@ -190,7 +264,9 @@ fn switch(stage: &str) -> io::Result<()> {
     if stage == "ui" {
         File::create(format!("{ROOT}/userdata/.blanc-ui"))?;
     }
-    let mut fstab = String::from("/dev/root / rootfs defaults 0 0\n");
+    // systemd remounts / with these options.
+    let options = if mode == Mode::Memory { "defaults" } else { "ro" };
+    let mut fstab = format!("/dev/root / rootfs {options} 0 0\n");
     for e in parse_writable(&fs::read_to_string(format!("{ROOT}/etc/system-image/writable-paths"))?) {
         if !Path::new(&format!("{ROOT}{}", e.target)).exists() {
             continue;
@@ -205,7 +281,9 @@ fn switch(stage: &str) -> io::Result<()> {
     if Path::new("/first_stage_ramdisk").exists() {
         run(&["cp", "-a", "/first_stage_ramdisk", &format!("{ROOT}/run/first_stage_ramdisk")])?;
     }
-    failsafe()?;
+    if mode != Mode::Installed {
+        failsafe()?;
+    }
     // Hand the USB port over; blanc-boot sets up its own gadget.
     check("release USB", fs::write(format!("{}/UDC", crate::GADGET), "\n"));
     busybox(&["killall", "telnetd", "nc"]);
@@ -219,18 +297,27 @@ fn switch(stage: &str) -> io::Result<()> {
     Err(Command::new("/bin/busybox").args(["switch_root", ROOT, "/sbin/init"]).exec())
 }
 
-/// Waits for the image and the go-ahead, then becomes Ubuntu Touch. Returns only never.
-pub fn run_from_memory(stage: &str) -> ! {
-    check("image tmpfs", crate::mount("tmpfs", "/img", "size=7g"));
-    std::thread::spawn(|| check("receiver", receive()));
-    log(&format!("waiting for a root image, stage {stage}"));
-    while !Path::new("/tmp/go").exists() {
+fn wait_until(done: impl Fn() -> bool) {
+    while !done() {
         while unsafe { libc::waitpid(-1, std::ptr::null_mut(), libc::WNOHANG) } > 0 {}
         crate::lock_disks_if_new();
         sleep(Duration::from_millis(500));
     }
-    log("starting Ubuntu Touch from memory");
-    let e = switch(stage).expect_err("switch only returns on failure");
+}
+
+/// Becomes Ubuntu Touch, once the image and the go-ahead are there. Never returns.
+pub fn start(mode: Mode, stage: &str) -> ! {
+    if mode == Mode::Installed {
+        let limit = Instant::now() + Duration::from_secs(30);
+        wait_until(|| find_userdata().is_ok() || Instant::now() > limit);
+    } else {
+        check("image tmpfs", crate::mount("tmpfs", "/img", "size=9g"));
+        std::thread::spawn(|| check("receiver", receive()));
+        log(&format!("waiting for an image, {mode:?}, stage {stage}"));
+        wait_until(|| Path::new("/tmp/go").exists());
+    }
+    log(&format!("starting Ubuntu Touch: {mode:?}, stage {stage}"));
+    let e = switch(mode, stage).expect_err("switch only returns on failure");
     log(&format!("could not start: {e}; rebooting in 60 s"));
     sleep(Duration::from_secs(60));
     reboot("")
@@ -263,6 +350,15 @@ mod tests {
         assert!(unpack(&bad).is_err());
         assert!(unpack(&packed[..packed.len() - 9]).is_err(), "cut short");
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn mode_from_cmdline() {
+        assert_eq!(requested("rdinit=/blanc-init blanc.ram=ui panic=10"), Some((Mode::Memory, "ui")));
+        assert_eq!(requested("blanc.trial=storage"), Some((Mode::Trial, "storage")));
+        assert_eq!(requested("blanc.disk=container"), Some((Mode::Installed, "container")));
+        assert_eq!(requested("blanc.disk=yes"), None);
+        assert_eq!(requested("blanc.disks=ui quiet"), None);
     }
 
     #[test]

@@ -1,8 +1,9 @@
 //! Diagnostic init (PID 1) for the Motorola Razr Fold, run from an initramfs embedded in the kernel.
 //!
 //! It mounts pseudo filesystems, marks every disk read-only, loads the modules that the stock
-//! recovery loads, and offers a root shell over USB (network and serial). It never mounts storage.
-//! With `blanc.ram=storage|container|ui` on the command line it then starts Ubuntu Touch from memory.
+//! recovery loads, and offers a root shell over USB (network and serial).
+//! With `blanc.ram=`, `blanc.trial=` or `blanc.disk=` and `storage|container|ui` on the command line it
+//! then starts Ubuntu Touch, see boot.rs. Only `blanc.disk=` mounts storage.
 //! Unless /tmp/keep exists, it reboots after ten minutes so a hung test returns to Android.
 
 mod boot;
@@ -50,6 +51,12 @@ fn mount(kind: &str, at: &str, opts: &str) -> io::Result<()> {
     os(unsafe { libc::mount(k.as_ptr(), a.as_ptr(), k.as_ptr(), 0, o.as_ptr().cast()) } as libc::c_long)
 }
 
+fn set_read_only(name: &str, on: bool) -> io::Result<()> {
+    let ro = libc::c_int::from(on);
+    let f = File::open(format!("/dev/{name}"))?;
+    os(unsafe { libc::ioctl(f.as_raw_fd(), BLKROSET as _, &ro) } as libc::c_long)
+}
+
 /// Refuse writes at the block layer, for whole disks and partitions alike.
 fn lock_disks() -> usize {
     let mut locked = 0;
@@ -58,10 +65,7 @@ fn lock_disks() -> usize {
         if !name.starts_with("sd") {
             continue;
         }
-        let ro: libc::c_int = 1;
-        let r = File::open(format!("/dev/{name}"))
-            .and_then(|f| os(unsafe { libc::ioctl(f.as_raw_fd(), BLKROSET as _, &ro) } as libc::c_long));
-        match r {
+        match set_read_only(&name, true) {
             Ok(()) => locked += 1,
             Err(e) => log(&format!("could not write-protect {name}: {e}")),
         }
@@ -199,8 +203,8 @@ fn main() {
     busybox(&["telnetd", "-l", "/bin/sh", "-b", "172.16.42.1"]);
     log("shell ready on 172.16.42.1:23");
     let cmdline = fs::read_to_string("/proc/cmdline").unwrap_or_default();
-    if let Some(stage) = cmdline.split_whitespace().find_map(|w| w.strip_prefix("blanc.ram=")) {
-        boot::run_from_memory(stage);
+    if let Some((mode, stage)) = boot::requested(&cmdline) {
+        boot::start(mode, stage);
     }
     loop {
         // Reap orphans; as PID 1 we inherit them.

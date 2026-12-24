@@ -1,6 +1,7 @@
 # Root filesystem
 
-Everything above the kernel. Stage `ui` boots on the phone from memory (route A, build 123-2). Route B has never been tried.
+Everything above the kernel. Stage `ui` boots on the phone from memory (route A, build 123-2). The installed layout (route B) was
+tested from memory too, including a second start; it has never been written to the phone.
 
 ## Pieces
 
@@ -61,8 +62,17 @@ the file is sparse), and uses a second tmpfs as `/userdata`. Nothing on flash is
 `STAGE` instead of using the marker files.
 
 **Route B, on userdata.** `MAKE_USERDATA=1` also makes `userdata.img`, an 8 GiB ext4 filesystem that contains `ubuntu.img`. Writing it
-**destroys all user data**, needs the owner's explicit approval, and is blocked by [safety rule 2](safety.md) until a stock package for the installed
-build is on disk. Android will ask to reset the phone when it finds this filesystem. It does not need resizing for a first boot.
+**destroys all user data** and needs the owner's explicit approval. The kernel is started with `blanc.disk=<stage>`: the initramfs looks for our image
+on `userdata` read-only, and unlocks that partition (and its disk's own flag) only if it is there. All other partitions stay write-protected, and the
+modem's and Motorola's settings partitions are still copies in memory. The root filesystem is read-only; `/home`, settings and the Android container's
+data are kept on `userdata`.
+
+- *Step 1, `userdata` only:* the computer still starts the kernel with `fastboot boot`. `boot` stays stock, so a restart without the computer tries to
+  start Android, which will ask for a factory reset. That reset is expected to be the whole way back; it has not been tried.
+- *Step 2, also `boot`:* the phone starts Ubuntu Touch by itself. The way back then also needs the stock `boot` image.
+
+**Trial of route B.** `TRIAL=1 tools/ram-boot-ubuntu ...` sends `userdata.img` and runs it like an installed system, from memory. Files, network
+profiles, host keys and the machine id survived a second start from the same filesystem.
 
 In both routes the kernel comes from `boot`, and the initramfs probably has to be embedded in it (see [plan.md](plan.md), known traps).
 
