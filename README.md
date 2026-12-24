@@ -1,0 +1,13 @@
+# Ubuntu Touch on the Motorola Razr Fold (blanc)
+
+Work in progress. **Nothing here boots Ubuntu Touch yet.** Do not flash anything from this repository.
+
+| Area | State |
+|---|---|
+| Bootloader unlock | Done with Motorola's official code |
+| Device facts | Recorded in [docs/device.md](docs/device.md) |
+| Safety rules and guarded tooling | [docs/safety.md](docs/safety.md), `tools/pfastboot` |
+| Stock restore path | Not verified yet |
+| First RAM-booted image | Not started |
+
+This is an independent project, not affiliated with Motorola, UBports or Canonical.
