@@ -146,6 +146,8 @@ pub fn run() -> io::Result<()> {
 
     let sup = disks.iter().find(|d| d.partname == "super").ok_or_else(|| lp::bad("no super partition"))?;
     let parts = lp::read(&mut File::open(format!("/dev/{}", sup.name))?, u32::from(suffix == "_b"))?;
+    let misc = disks.iter().find(|d| d.partname == "misc").ok_or_else(|| lp::bad("no misc partition"))?;
+    let merged = lp::merge_finished(&mut File::open(format!("/dev/{}", misc.name))?)?;
     for name in ["vendor", "odm", "vendor_dlkm", "system_dlkm"] {
         let at = format!("/android/{name}");
         if mounted(&at) {
@@ -153,7 +155,7 @@ pub fn run() -> io::Result<()> {
             continue;
         }
         let full = format!("{name}{suffix}");
-        let node = dm::map(&format!("blanc-{full}"), &sup.dev, &lp::find(&parts, &full)?.extents)?;
+        let node = dm::map(&format!("blanc-{full}"), &sup.dev, &lp::find(&parts, &full, merged)?.extents)?;
         mount(&node, &at, "erofs", libc::MS_RDONLY, "")?;
         log(&format!("{full} mounted read-only on {at}"));
     }

@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Starts Ubuntu Touch on the phone from memory. Writes nothing to the phone's storage.
+# usage: ram-boot-ubuntu <build dir> <storage|container|ui> <log dir>
+# Needs: phone in the bootloader, images from build-kernel (with initramfs) and build-rootfs (+ gzip).
+set -euo pipefail
+B="$1" STAGE="$2" LOG="$3"; HERE=$(cd "$(dirname "$0")" && pwd)
+case $STAGE in storage|container|ui) ;; *) echo "unknown stage" >&2; exit 2 ;; esac
+PHONE=172.16.42.1; MAC=02:00:00:00:42:02; stamp=$(date +%H%M%S)
+bootimg="$B/run/ubuntu-ram.img"
+python3 "$B/kernel/tools/mkbootimg/mkbootimg.py" --header_version 4 --kernel "$B/images/Image-initramfs" \
+  --cmdline "rdinit=/blanc-init blanc.ram=$STAGE panic=10 printk.devkmsg=on ${EXTRA_CMDLINE:-}" \
+  --os_version 16.0.0 --os_patch_level 2026-05 -o "$bootimg"
+fastboot getvar all > "$LOG/before-$stamp.txt" 2>&1
+grep -q 'snapshot-update-status: none' "$LOG/before-$stamp.txt" || { echo "an update is pending, stopping" >&2; exit 1; }
+grep -qE 'slot-successful:_b: yes' "$LOG/before-$stamp.txt" && grep -q 'current-slot: b' "$LOG/before-$stamp.txt" || { echo "unexpected slot state, stopping" >&2; exit 1; }
+"$HERE/pfastboot" boot "$bootimg"
+for _ in $(seq 60); do I=$(ip -o link | awk -F': ' -v m="$MAC" 'index($0,m){print $2}'); [ -n "$I" ] && break; sleep 1; done
+[ -n "${I:-}" ] || { echo "no USB network" >&2; exit 1; }
+sudo -n nmcli dev set "$I" managed no 2>/dev/null || true
+sudo -n ip addr replace 172.16.42.2/24 dev "$I"; sudo -n ip link set "$I" up
+ping -i 0.2 -q $PHONE >/dev/null 2>&1 & trap 'kill %1 2>/dev/null || true' EXIT
+sleep 1
+# Capture output before searching it: with pipefail, grep -q would break the pipe and look like a failure.
+sh() { python3 -I "$HERE/phone-shell" "$@"; }
+sh 'touch /tmp/keep' >/dev/null
+echo "sending the root image"; time nc -N $PHONE 9100 < "$B/ut/out/ubuntu.img.gz"
+for _ in $(seq 120); do out=$(sh 'ls /tmp/received'); grep -q '^/tmp/received' <<<"$out" && break; sleep 1; done
+want=$(cut -d' ' -f1 "$B/ut/out/SHA256SUMS")
+out=$(sh 'sha256sum /img/ubuntu.img'); grep -q "$want" <<<"$out" || { echo "image arrived damaged" >&2; exit 1; }
+echo "image verified on the phone, starting"
+sh 'dmesg' > "$LOG/dmesg-initramfs-$stamp.txt"
+sh 'touch /tmp/go' >/dev/null || true

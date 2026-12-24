@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""Runs one command in the diagnostic shell on the phone (USB network only) and prints its output."""
+import socket,sys,time,re
+# minimal telnet client: run commands, print output
+def run(cmd,timeout=30,host="172.16.42.1"):
+    s=socket.create_connection((host,23),5); s.settimeout(1); buf=b""; end=time.time()+timeout
+    s.sendall(("export PATH=/bin PS1=; "+cmd+"; echo __E''ND__$?\n").encode())
+    while time.time()<end:
+        try: d=s.recv(65536)
+        except socket.timeout: continue
+        if not d: break
+        i=0; out=b""
+        while i<len(d):
+            if d[i]==255 and i+2<len(d):
+                c,o=d[i+1],d[i+2]
+                if c in(251,252): s.sendall(bytes([255,254,o]))
+                elif c in(253,254): s.sendall(bytes([255,252,o]))
+                i+=3
+            else: out+=d[i:i+1]; i+=1
+        buf+=out
+        if re.search(rb"__END__\d+",buf): break
+    t=buf.decode(errors="replace").replace("\r",""); return t
+if __name__ == "__main__":
+    out = run(" ".join(sys.argv[1:]), 120)
+    # Drop the echoed command line and the end marker.
+    body = out.split("__E''ND__$?", 1)[-1]
+    print(re.sub(r"__END__\d+[\s\S]*$", "", body).strip("\n"))

@@ -103,10 +103,22 @@ pub fn read(dev: &mut (impl Read + Seek), slot: u32) -> io::Result<Vec<Partition
     Err(last)
 }
 
+/// Whether the `misc` partition says that no system update is waiting or being merged.
+///
+/// Finished updates leave their "-cow" entries in the table until the next update, so those alone
+/// prove nothing. This is `misc_virtual_ab_message` from AOSP's bootloader_message.h, which the
+/// bootloader reports as `snapshot-update-status`. Anything unknown counts as unfinished.
+pub fn merge_finished(misc: &mut (impl Read + Seek)) -> io::Result<bool> {
+    let mut m = [0u8; 7];
+    misc.seek(SeekFrom::Start(32 * 1024))?;
+    misc.read_exact(&mut m)?;
+    Ok(m[..6] == [2, 0xB0, 0x0A, 0x74, 0x56, 0])
+}
+
 /// Finds `name`, refusing anything that would show stale or half-updated content.
-pub fn find<'a>(parts: &'a [Partition], name: &str) -> io::Result<&'a Partition> {
-    if let Some(cow) = parts.iter().find(|p| p.name.ends_with("-cow")) {
-        return Err(bad(format!("{} exists: a system update is not merged yet, boot Android first", cow.name)));
+pub fn find<'a>(parts: &'a [Partition], name: &str, merged: bool) -> io::Result<&'a Partition> {
+    if let Some(cow) = parts.iter().find(|p| p.name.ends_with("-cow")).filter(|_| !merged) {
+        return Err(bad(format!("{} exists and the system update is not merged yet, boot Android first", cow.name)));
     }
     let p = parts.iter().find(|p| p.name == name).ok_or_else(|| bad(format!("no partition {name}")))?;
     if p.extents.is_empty() {
@@ -157,8 +169,8 @@ mod tests {
         let mut i = image([meta("vendor_a", 1), meta("vendor_b", 1), meta("x", 1), meta("y", 1)]);
         assert_eq!(read(&mut i, 0).unwrap()[0].name, "vendor_a");
         let b = read(&mut i, 1).unwrap();
-        assert_eq!(find(&b, "vendor_b").unwrap().extents, [Extent { start: 2048, len: 8 }]);
-        assert!(find(&b, "vendor_a").is_err());
+        assert_eq!(find(&b, "vendor_b", true).unwrap().extents, [Extent { start: 2048, len: 8 }]);
+        assert!(find(&b, "vendor_a", true).is_err());
         assert!(read(&mut i, 2).is_err());
     }
 
@@ -175,9 +187,25 @@ mod tests {
         assert!(parse(&[0; 200]).is_err());
         assert!(parse(&meta("v", 1)[..150]).is_err());
         assert!(parse(&meta("v", 2)).is_err());
-        assert!(find(&parse(&meta("vendor_b", 0)).unwrap(), "vendor_b").is_err());
+        assert!(find(&parse(&meta("vendor_b", 0)).unwrap(), "vendor_b", true).is_err());
         let mut p = parse(&meta("vendor_b", 1)).unwrap();
         p.push(Partition { name: "vendor_b-cow".into(), attributes: 0, extents: vec![] });
-        assert!(find(&p, "vendor_b").is_err());
+        assert!(find(&p, "vendor_b", false).is_err(), "an unfinished update is refused");
+        assert!(find(&p, "vendor_b", true).is_ok(), "leftovers of a finished one are not");
+    }
+
+    #[test]
+    fn merge_status() {
+        let misc = |b: [u8; 7]| {
+            let mut v = vec![0u8; 32768];
+            v.extend(b);
+            Cursor::new(v)
+        };
+        assert!(merge_finished(&mut misc([2, 0xB0, 0x0A, 0x74, 0x56, 0, 1])).unwrap());
+        for status in 1..=4 {
+            assert!(!merge_finished(&mut misc([2, 0xB0, 0x0A, 0x74, 0x56, status, 1])).unwrap());
+        }
+        assert!(!merge_finished(&mut misc([0; 7])).unwrap(), "no record");
+        assert!(merge_finished(&mut Cursor::new(vec![0u8; 100])).is_err());
     }
 }
