@@ -6,6 +6,7 @@
 #   STAGE=storage|container|ui   what may start by itself (default: storage)
 #   ROOTFS_MIB=4608              image size
 #   HCI_VHCI=path/hci_vhci.ko    module from our kernel build, for Bluetooth
+#   LOCAL_DEBS=dir               packages built from rootfs/patches; they replace downloaded ones
 #   MAKE_USERDATA=1              also make a userdata image that contains the root filesystem
 set -euo pipefail
 umask 022
@@ -68,13 +69,14 @@ rootfs_tar="$work/dl/$(awk '$2 ~ /^ubuntu-touch/ {print $2}' "$top/rootfs/source
 halium_tar="$work/dl/$(awk '$2 ~ /^halium/ {print $2}' "$top/rootfs/sources.txt")"
 img="$out/ubuntu.img"
 rm -f "$img"
+export LOCAL_DEBS=${LOCAL_DEBS:-}
 export tree ov rootfs_tar halium_tar img ROOTFS_MIB work
 echo "unpacking and building $img"
 fakeroot bash -euo pipefail <<'ROOT'
 umask 022
 tar --numeric-owner -xpzf "$rootfs_tar" -C "$tree"
 tar --numeric-owner -xJf "$halium_tar" -C "$tree" --strip-components=1 system/var/lib/lxc/android/android-rootfs.img
-for d in "$work"/dl/*.deb; do
+for d in "$work"/dl/*.deb ${LOCAL_DEBS:+"$LOCAL_DEBS"/*.deb}; do
     dpkg-deb --fsys-tarfile "$d" | tar --numeric-owner -xf - -C "$tree" --keep-directory-symlink --exclude=./usr/share/doc
 done
 chown -R 0:0 "$ov"

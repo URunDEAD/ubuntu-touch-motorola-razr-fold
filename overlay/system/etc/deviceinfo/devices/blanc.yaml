@@ -16,3 +16,6 @@ blanc:
     - InvertedLandscape
   PrimaryOrientation: Portrait
   OfonoPlugin: binder
+  # The stock sound HAL is AIDL only. Without this, the module picks libhardware because
+  # audio_policy_configuration.xml exists, and crashes on the missing create_audio_patch.
+  PulseaudioModulesDroid_ExtraCardArgs: backend=aidl

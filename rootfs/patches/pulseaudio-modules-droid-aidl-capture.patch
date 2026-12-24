@@ -1,0 +1,188 @@
+Subject: aidl: make capture work on Qualcomm's Android 16 HAL
+
+1. Name the audio source in the mix port config of input streams. The HAL picks the capture path from it.
+2. Open streams with at least the buffer size the HAL gives in the patch (minimumStreamBufferSizeFrames).
+   Shorter reads are answered with silence and no error.
+
+Applies after debian/patches of UBports' pulseaudio-modules-droid, branch personal/notkit/aidl-gbinder (8933dc0).
+
+diff --git a/src/common/aidl-binder.c b/src/common/aidl-binder.c
+index 37fd165..f744e92 100644
+--- a/src/common/aidl-binder.c
++++ b/src/common/aidl-binder.c
+@@ -166,6 +166,13 @@ enum {
+     PORT_EXT_SESSION = 3,
+ };
+ 
++/* android.media.audio.common.AudioPortMixExtUseCase */
++enum {
++    MIX_USECASE_UNSPECIFIED = 0,
++    MIX_USECASE_STREAM = 1,
++    MIX_USECASE_SOURCE = 2,
++};
++
+ enum {
+     DEVICE_ADDRESS_ID = 0,
+     DEVICE_ADDRESS_MAC = 1,
+@@ -1300,6 +1307,15 @@ static void write_port_config(GBinderWriter *w, const struct aidl_port_config *c
+ 
+         write_union_header(&p, PORT_EXT_DEVICE);
+         gbinder_writer_append_parcelable(&p, blob, size);
++    } else if (info->port_type == AIDL_AUDIO_PORT_TYPE_MIX && cfg->audio_source > 0) {
++        /* Qualcomm's Android 16 HAL picks the capture path from the use case of the mix port.
++         * If it is unspecified, the stream opens but delivers only silence. */
++        write_union_header(&p, PORT_EXT_MIX);
++        gbinder_writer_start_parcelable(&p, &sub);
++        gbinder_writer_append_int32(&sub, 0); /* handle */
++        write_union_header(&sub, MIX_USECASE_SOURCE);
++        gbinder_writer_append_int32(&sub, cfg->audio_source);
++        gbinder_writer_finish_parcelable(&sub);
+     } else {
+         write_union_header(&p, PORT_EXT_UNSPECIFIED);
+         gbinder_writer_append_bool(&p, FALSE);
+@@ -1472,7 +1488,7 @@ int aidl_audio_module_reset_port_config(aidl_audio_module *m, int config_id) {
+ int aidl_audio_module_create_patch(aidl_audio_module *m,
+                                    const int *source_port_config_ids, int n_sources,
+                                    const int *sink_port_config_ids, int n_sinks,
+-                                   int *patch_id) {
++                                   int *patch_id, int *min_buffer_frames) {
+     GBinderWriter w, p;
+     GBinderReader r, rp;
+     GBinderLocalRequest *req;
+@@ -1502,8 +1518,15 @@ int aidl_audio_module_create_patch(aidl_audio_module *m,
+         goto out;
+ 
+     if (gbinder_reader_start_parcelable(&r, &rp, &non_null) && non_null) {
++        int32_t min_frames = 0;
++
+         if (!read_int32(&rp, patch_id))
+             err = -EIO;
++        /* Streams on this patch must use buffers of at least this size. Qualcomm's HAL answers
++         * shorter reads with silence instead of an error. */
++        else if (min_buffer_frames)
++            *min_buffer_frames = skip_int32_array(&rp) && skip_int32_array(&rp) &&
++                                 read_int32(&rp, &min_frames) && min_frames > 0 ? min_frames : 0;
+         gbinder_reader_finish_parcelable(&rp);
+     } else
+         err = -EIO;
+@@ -1729,8 +1752,7 @@ static aidl_audio_stream *stream_open(aidl_audio_module *m, int direction,
+         write_null(&args);   /* offloadInfo */
+     } else
+         write_sink_metadata(&args, params);
+-    gbinder_writer_append_int64(&args, params->requested_buffer_frames > 0
+-                                       ? params->requested_buffer_frames : DEFAULT_BUFFER_FRAMES);
++    gbinder_writer_append_int64(&args, PA_MAX(params->requested_buffer_frames, DEFAULT_BUFFER_FRAMES));
+     gbinder_writer_finish_parcelable(&args);
+ 
+     reply = transact(m->module, open_code, req, &r, open_name, &err);
+diff --git a/src/common/aidl-hal-wrapper.c b/src/common/aidl-hal-wrapper.c
+index d248e4e..a23fa18 100644
+--- a/src/common/aidl-hal-wrapper.c
++++ b/src/common/aidl-hal-wrapper.c
+@@ -264,7 +264,7 @@ static int create_tracked_patch(struct aidl_hal_wrapper *w,
+     if (source_config_id <= 0 || sink_config_id <= 0)
+         return -EINVAL;
+ 
+-    if (aidl_audio_module_create_patch(w->aidl_module, src_ids, 1, snk_ids, 1, &new_patch) < 0)
++    if (aidl_audio_module_create_patch(w->aidl_module, src_ids, 1, snk_ids, 1, &new_patch, NULL) < 0)
+         return -EIO;
+ 
+     patch = pa_xnew0(struct aidl_device_patch, 1);
+@@ -679,10 +679,10 @@ static int dev_open_output_stream(struct audio_hw_device *d,
+     apply_suggested_config(config, &mix_suggested, false);
+ 
+     /* Patch: mix -> device. */
+-    int patch_id = 0;
++    int patch_id = 0, min_frames = 0;
+     int src_ids[1] = { mix_suggested.config_id };
+     int snk_ids[1] = { dev_suggested.config_id };
+-    if (aidl_audio_module_create_patch(w->aidl_module, src_ids, 1, snk_ids, 1, &patch_id) < 0) {
++    if (aidl_audio_module_create_patch(w->aidl_module, src_ids, 1, snk_ids, 1, &patch_id, &min_frames) < 0) {
+         aidl_audio_module_reset_port_config(w->aidl_module, mix_suggested.config_id);
+         aidl_audio_module_reset_port_config(w->aidl_module, dev_suggested.config_id);
+         return -EIO;
+@@ -691,7 +691,7 @@ static int dev_open_output_stream(struct audio_hw_device *d,
+     /* Open the stream. */
+     struct aidl_stream_params sp = { .mix_port_config_id = mix_suggested.config_id,
+                                      .audio_usage = 0, .audio_content_type = 0,
+-                                     .audio_source = 0, .requested_buffer_frames = 0 };
++                                     .audio_source = 0, .requested_buffer_frames = min_frames };
+     struct aidl_stream_info info = {0};
+     aidl_audio_stream *aidl_stream = aidl_audio_open_output_stream(w->aidl_module, &sp, &info);
+     if (!aidl_stream) {
+@@ -772,7 +772,8 @@ static int dev_open_input_stream(struct audio_hw_device *d,
+                                         .sample_rate = (int)config->sample_rate,
+                                         .channel_mask = aidl_channel_mask_for(config->channel_mask, true),
+                                         .format = aidl_format_id_for(config->format),
+-                                        .io_flags = (int)flags };
++                                        .io_flags = (int)flags,
++                                        .audio_source = (int)source };
+     struct aidl_port_config mix_suggested; int mix_applied;
+     if (aidl_audio_module_set_port_config(w->aidl_module, &mix_cfg, &mix_suggested, &mix_applied) < 0) {
+         aidl_audio_module_reset_port_config(w->aidl_module, dev_suggested.config_id);
+@@ -786,10 +787,10 @@ static int dev_open_input_stream(struct audio_hw_device *d,
+     apply_suggested_config(config, &mix_suggested, true);
+ 
+     /* Patch: device -> mix (input direction). */
+-    int patch_id = 0;
++    int patch_id = 0, min_frames = 0;
+     int src_ids[1] = { dev_suggested.config_id };
+     int snk_ids[1] = { mix_suggested.config_id };
+-    if (aidl_audio_module_create_patch(w->aidl_module, src_ids, 1, snk_ids, 1, &patch_id) < 0) {
++    if (aidl_audio_module_create_patch(w->aidl_module, src_ids, 1, snk_ids, 1, &patch_id, &min_frames) < 0) {
+         aidl_audio_module_reset_port_config(w->aidl_module, mix_suggested.config_id);
+         aidl_audio_module_reset_port_config(w->aidl_module, dev_suggested.config_id);
+         return -EIO;
+@@ -798,7 +799,7 @@ static int dev_open_input_stream(struct audio_hw_device *d,
+     struct aidl_stream_params sp = { .mix_port_config_id = mix_suggested.config_id,
+                                      .audio_usage = 0, .audio_content_type = 0,
+                                      .audio_source = (int)source,
+-                                     .requested_buffer_frames = 0 };
++                                     .requested_buffer_frames = min_frames };
+     struct aidl_stream_info info = {0};
+     aidl_audio_stream *aidl_stream = aidl_audio_open_input_stream(w->aidl_module, &sp, &info);
+     if (!aidl_stream) {
+@@ -971,7 +972,7 @@ static int dev_create_audio_patch(struct audio_hw_device *d,
+         int src_ids[1] = { mix_cfg };
+         int snk_ids[1] = { dev_suggested.config_id };
+         int new_patch = 0;
+-        if (aidl_audio_module_create_patch(w->aidl_module, src_ids, 1, snk_ids, 1, &new_patch) < 0) {
++        if (aidl_audio_module_create_patch(w->aidl_module, src_ids, 1, snk_ids, 1, &new_patch, NULL) < 0) {
+             aidl_audio_module_reset_port_config(w->aidl_module, dev_suggested.config_id);
+             return -EIO;
+         }
+@@ -1009,7 +1010,7 @@ static int dev_create_audio_patch(struct audio_hw_device *d,
+         int src_ids[1] = { dev_suggested.config_id };
+         int snk_ids[1] = { mix_cfg };
+         int new_patch = 0;
+-        if (aidl_audio_module_create_patch(w->aidl_module, src_ids, 1, snk_ids, 1, &new_patch) < 0) {
++        if (aidl_audio_module_create_patch(w->aidl_module, src_ids, 1, snk_ids, 1, &new_patch, NULL) < 0) {
+             aidl_audio_module_reset_port_config(w->aidl_module, dev_suggested.config_id);
+             return -EIO;
+         }
+diff --git a/src/common/include/droid/aidl-binder.h b/src/common/include/droid/aidl-binder.h
+index 18e0bc8..b69c2cf 100644
+--- a/src/common/include/droid/aidl-binder.h
++++ b/src/common/include/droid/aidl-binder.h
+@@ -72,7 +72,8 @@ int aidl_audio_module_reset_port_config(aidl_audio_module *m, int config_id);
+ int aidl_audio_module_create_patch(aidl_audio_module *m,
+                                    const int *source_port_config_ids, int n_sources,
+                                    const int *sink_port_config_ids, int n_sinks,
+-                                   int *patch_id);
++                                   int *patch_id,
++                                   int *min_buffer_frames /* may be NULL */);
+ int aidl_audio_module_release_patch(aidl_audio_module *m, int patch_id);
+ 
+ aidl_audio_stream *aidl_audio_open_output_stream(aidl_audio_module *m,
+diff --git a/src/common/include/droid/aidl-types.h b/src/common/include/droid/aidl-types.h
+index 096d650..e47ee8a 100644
+--- a/src/common/include/droid/aidl-types.h
++++ b/src/common/include/droid/aidl-types.h
+@@ -112,6 +112,7 @@ struct aidl_port_config {
+     int channel_mask;          /* 0 = unset */
+     int format;                /* -1 = unset */
+     int io_flags;              /* -1 = unset, 0 = use the port's own flags */
++    int audio_source;          /* Input mix ports: AudioSource. 0 = use case left unspecified */
+ };
+ 
+ #endif /* DROID_AIDL_TYPES_H */
