@@ -1,0 +1,13 @@
+# See rootfs/absent-services in the port's repository.
+[Unit]
+Description=Answer for Android services that Ubuntu Touch does not have
+After=lxc-android-config.service
+Requires=lxc-android-config.service
+
+[Service]
+ExecStart=/usr/libexec/blanc/blanc-absent-services
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

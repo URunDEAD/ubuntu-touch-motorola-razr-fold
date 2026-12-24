@@ -1,0 +1,7 @@
+# build-rootfs adds the directory with the libraries of the image (-L).
+[build]
+target = "aarch64-unknown-linux-gnu"
+
+[target.aarch64-unknown-linux-gnu]
+linker = "rust-lld"
+rustflags = ["-Clinker-flavor=ld.lld", "-Clink-self-contained=no", "-Clink-arg=--dynamic-linker=/lib/ld-linux-aarch64.so.1", "-Clink-arg=--allow-shlib-undefined"]

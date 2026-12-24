@@ -1,0 +1,20 @@
+[package]
+name = "absent-services"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Answers for Android system services that the vendor drivers wait for and Ubuntu Touch does not have"
+
+[[bin]]
+name = "blanc-absent-services"
+path = "src/main.rs"
+test = false
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+lto = true
+opt-level = "s"
+strip = "debuginfo"
