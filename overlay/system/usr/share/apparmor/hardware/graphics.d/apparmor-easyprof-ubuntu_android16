@@ -1,0 +1,7 @@
+# Libraries that Android 16 keeps in APEX packages, for confined apps that draw through libhybris.
+# Same paths as UBports' Pixel 9 port (Apache-2.0).
+/{,android/}{,system/}apex/com.android.{i18n,media,media.swcodec,conscrypt}/lib{,64}/** r,
+/{,android/}{,system/}apex/com.android.{i18n,media,media.swcodec,conscrypt}/lib{,64}/**.so m,
+/{,android/}{,system/}apex/com.android.vndk.v[0-9][0-9]/lib{,64}/** r,
+/{,android/}{,system/}apex/com.android.vndk.v[0-9][0-9]/lib{,64}/**.so m,
+/dev/dma_heap/* r,

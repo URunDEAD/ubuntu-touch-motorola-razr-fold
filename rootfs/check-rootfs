@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Offline checks of an image made by build-rootfs. Uses sudo only to loop-mount the image read-only
+# and to unmount it again. usage: rootfs/check-rootfs <ubuntu.img>
+set -uo pipefail
+export LC_ALL=C PATH=$PATH:/usr/sbin
+top=$(cd "$(dirname "$0")/.." && pwd)
+[ -f "${1:-}" ] || { echo "usage: $0 <ubuntu.img>" >&2; exit 2; }
+img=$(realpath "$1") bad=0
+ok() { if [ "$1" = 0 ]; then echo "ok    $2"; else echo "FAIL  $2"; bad=1; fi; }
+raw() { debugfs -R "$1" "$img" 2>/dev/null; }
+
+e2fsck -fn "$img" >/dev/null 2>&1; ok $? "filesystem is clean"
+m=$(mktemp -d)
+sudo -n mount -o ro,loop,noload,nodev,nosuid "$img" "$m" || { rmdir "$m"; echo "cannot mount" >&2; exit 1; }
+trap 'sudo -n umount "$m" && rmdir "$m"' EXIT
+ok 0 "mounts read-only"
+
+# Every overlay file is present and unchanged, owned by root, and not writable by others.
+d=0
+while IFS= read -r -d '' f; do
+    if [ -L "$top/overlay/system/$f" ]; then [ "$(readlink "$m/$f")" = "$(readlink "$top/overlay/system/$f")" ] || { d=1; echo "      $f"; }
+    else cmp -s "$top/overlay/system/$f" "$m/$f" || { d=1; echo "      $f"; }; fi
+done < <(cd "$top/overlay/system" && find . \( -type f -o -type l \) -print0)
+ok $d "overlay files are in place"
+[ -z "$(find "$m/usr/share/halium-overlay" "$m/usr/share/blanc" "$m/usr/libexec/blanc" \( ! -uid 0 -o ! -gid 0 -o -perm /022 \) ! -type l)" ]
+ok $? "vendor replacements, keys and helper belong to root and are not writable by others"
+file -b "$m/usr/libexec/blanc/blanc-boot" | grep -q 'ARM aarch64.*statically linked'; ok $? "helper is a static arm64 program"
+[ -x "$m/usr/share/halium-overlay/vendor/bin/vndservicemanager" ]; ok $? "vndservicemanager is executable"
+
+# Units
+for u in blanc-storage blanc-usb blanc-ssh blanc-dhcp blanc-serial-log blanc-coldplug; do
+    systemctl --root="$m" is-enabled -q "$u.service"
+    ls "$m"/usr/lib/systemd/system/*.wants/$u.service >/dev/null 2>&1; ok $? "$u.service starts at boot"
+done
+for u in lightdm lxc-android-config; do
+    [ -e "$m/usr/lib/systemd/system/$u.service" ]; ok $? "$u.service exists"
+done
+for u in ssh.service ssh.socket adbd.service adbd.socket; do
+    [ -z "$(find "$m"/etc/systemd/system "$m"/usr/lib/systemd/system -path '*.wants/*' -name "$u")" ]; ok $? "nothing starts $u at boot"
+done
+grep -qx 'ConditionPathExists=/userdata/.blanc-usb-moded' "$m/usr/lib/systemd/system/usb-moded.service.d/blanc.conf"
+ok $? "usb-moded, which could start adb, is held"
+out=$(systemd-analyze verify --root="$m" --man=no --recursive-errors=no blanc-{storage,usb,ssh,dhcp,serial-log,coldplug}.service \
+    usb-moded.service usb-moded-ssh.service lxc-android-config.service mount-android-partitions.service bluebinder.service \
+    sensorfwd.service hfd-service.service repowerd.service lightdm.service apparmor.service default.target 2>&1 |
+    grep -E 'blanc|cycle|deleted' | grep -v '/bluebinder.service:16: Unknown key')   # that line is UBports' own
+[ -z "$out" ]; ok $? "systemd-analyze finds no fault in our units and no ordering cycle"
+[ -z "$out" ] || sed 's/^/      /' <<<"$out"
+
+# Logins
+shadow=$(raw "cat /etc/shadow"; raw "cat /var/lib/extrausers/shadow")
+[ -n "$shadow" ] && ! cut -d: -f2 <<<"$shadow" | grep -q '^\$'; ok $? "no account has a password set"
+[ "$(cut -d: -f1,2 <<<"$shadow" | grep -c ':$')" = 1 ] && grep -q '^phablet::' <<<"$shadow"; ok $? "only phablet has an empty password, as Ubuntu Touch ships it"
+ssh-keygen -lf "$m/usr/share/blanc/ssh/phablet" >/dev/null 2>&1; ok $? "a login key is installed"
+[ "$(awk '{print NF}' "$m/usr/share/blanc/ssh/phablet")" = 2 ]; ok $? "the login key has no comment"
+for u in blanc-ssh.service usb-moded-ssh.service.d/blanc.conf; do
+    l=$(grep '^ExecStart=/usr/sbin/sshd' "$m/usr/lib/systemd/system/$u")
+    [[ $l == *PasswordAuthentication=no* && $l == *PermitEmptyPasswords=no* && $l == *10.15.19.82* ]]; ok $? "$u: keys only, USB address only"
+done
+! ls "$m"/etc/ssh/ssh_host_* >/dev/null 2>&1; ok $? "no SSH host key is baked in"
+
+# Contents
+[ "$(raw "stat /var/lib/lxc/android/android-rootfs.img" | grep -o 'Size: [0-9]*' | head -1)" = "Size: 437870592" ]; ok $? "Halium system image has the expected size"
+raw "ea_list /usr/bin/ping" | grep -q security.capability; ok $? "ping kept its file capability"
+[ "$(stat -c %a "$m/usr/bin/sudo")" = 4755 ]; ok $? "sudo kept its setuid bit"
+[ "$(stat -c '%u %a' "$m/etc/shadow")" = "0 640" ]; ok $? "shadow file ownership and mode"
+[ ! -e "$m/etc/systemd/system/userdata.mount" ] && [ ! -e "$m/usr/share/blanc/write-allow" ]; ok $? "no extra partition is allowed to be written"
+exit $bad

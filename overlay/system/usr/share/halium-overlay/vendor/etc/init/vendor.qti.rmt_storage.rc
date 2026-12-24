@@ -1,0 +1,8 @@
+# Not started: it writes the modem's calibration and identity partitions (modemst1, modemst2, fsc).
+# Needed for mobile data and calls; only enable it after those partitions are backed up.
+service vendor.rmt_storage /vendor/bin/rmt_storage
+    class core
+    user root
+    shutdown critical
+    ioprio rt 0
+    disabled

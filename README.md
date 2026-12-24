@@ -10,7 +10,9 @@ Work in progress. **Nothing here boots Ubuntu Touch yet.** Do not flash anything
 | Safety rules and guarded tooling | [docs/safety.md](docs/safety.md), `tools/pfastboot` |
 | Stock restore path | Not verified yet |
 | Porting plan | [docs/plan.md](docs/plan.md) |
-| Kernel baseline build | Started |
+| Kernel | Unmodified build matches all 765 stock driver files; Ubuntu Touch build in progress |
+| Root filesystem | Assembled, untested: [docs/rootfs.md](docs/rootfs.md) |
+| Starting an image from memory | Works |
 | First RAM-booted image | Not started |
 
 This is an independent project, not affiliated with Motorola, UBports or Canonical.

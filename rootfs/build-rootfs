@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# Assembles an Ubuntu Touch root filesystem image for the Razr Fold (blanc). Needs no root rights
+# and never talks to a phone. See docs/rootfs.md.
+#
+# usage: SSH_PUBKEY=~/.ssh/key.pub rootfs/build-rootfs <work dir> <output dir>
+#   STAGE=storage|container|ui   what may start by itself (default: storage)
+#   ROOTFS_MIB=4608              image size
+#   HCI_VHCI=path/hci_vhci.ko    module from our kernel build, for Bluetooth
+#   MAKE_USERDATA=1              also make a userdata image that contains the root filesystem
+set -euo pipefail
+umask 022
+export LC_ALL=C
+top=$(cd "$(dirname "$0")/.." && pwd)
+die() { echo "build-rootfs: $*" >&2; exit 1; }
+[ $# = 2 ] || die "usage: SSH_PUBKEY=key.pub $0 <work dir> <output dir>"
+work=$(realpath -m "$1") out=$(realpath -m "$2")
+case "$work$out" in *[[:space:]]*) die "the paths must not contain spaces" ;; esac
+: "${SSH_PUBKEY:?set it to a public key file; without a key nobody can log in}"
+STAGE=${STAGE:-storage} ROOTFS_MIB=${ROOTFS_MIB:-4608}
+case $STAGE in storage | container | ui) ;; *) die "unknown STAGE $STAGE" ;; esac
+key=$(<"$SSH_PUBKEY")
+case $key in
+    *$'\n'* | *PRIVATE*) die "SSH_PUBKEY must be one public key" ;;
+    ssh-ed25519\ * | ecdsa-sha2-* | sk-ssh-* | ssh-rsa\ *) ;;
+    *) die "SSH_PUBKEY does not look like a public key" ;;
+esac
+key=$(cut -d' ' -f1,2 <<<"$key")   # the comment often holds a name or a host
+for t in curl fakeroot dpkg-deb debugfs mke2fs e2fsck cargo sha256sum xz; do
+    command -v "$t" >/dev/null || PATH=$PATH:/usr/sbin command -v "$t" >/dev/null || die "missing $t"
+done
+PATH=$PATH:/usr/sbin
+
+mkdir -p "$work/dl" "$out"
+while read -r sum file url; do
+    case $sum in '' | '#'*) continue ;; esac
+    if ! sha256sum --status -c <<<"$sum  $work/dl/$file" 2>/dev/null; then
+        echo "downloading $file"
+        curl -gfL --retry 3 -o "$work/dl/$file.part" "$url"
+        sha256sum -c <<<"$sum  $work/dl/$file.part" || die "checksum of $file does not match"
+        mv "$work/dl/$file.part" "$work/dl/$file"
+    fi
+done <"$top/rootfs/sources.txt"
+
+echo "building blanc-boot"
+export CARGO_TARGET_DIR="$work/cargo"
+(cd "$top/rootfs/blanc-boot" && cargo build --release --locked --quiet)
+helper="$work/cargo/aarch64-unknown-linux-musl/release/blanc-boot"
+
+tree="$work/tree" ov="$work/overlay"
+rm -rf "$ov"
+if [ -d "$tree" ]; then chmod -R u+rwX "$tree"; rm -rf "$tree"; fi
+mkdir -p "$tree" "$ov"
+
+# Our own files. Android's init ignores .rc files that others can write.
+cp -r "$top/overlay/system/." "$ov/"
+install -D -m755 "$helper" "$ov/usr/libexec/blanc/blanc-boot"
+install -D -m755 "$work/dl/vndservicemanager" "$ov/usr/share/halium-overlay/vendor/bin/vndservicemanager"
+mkdir -p "$ov/usr/share/blanc/ssh"
+printf '%s\n' "$key" >"$ov/usr/share/blanc/ssh/phablet"
+[ "$STAGE" = ui ] || : >"$ov/usr/share/blanc/hold-ui"
+[ "$STAGE" != storage ] || : >"$ov/usr/share/blanc/hold-container"
+[ -z "${HCI_VHCI:-}" ] || install -D -m644 "$HCI_VHCI" "$ov/usr/lib/modules/blanc/hci_vhci.ko"
+find "$ov" -type d -exec chmod 755 {} + -o -type f -perm /100 -exec chmod 755 {} + -o -type f -exec chmod 644 {} +
+
+rootfs_tar="$work/dl/$(awk '$2 ~ /^ubuntu-touch/ {print $2}' "$top/rootfs/sources.txt")"
+halium_tar="$work/dl/$(awk '$2 ~ /^halium/ {print $2}' "$top/rootfs/sources.txt")"
+img="$out/ubuntu.img"
+rm -f "$img"
+export tree ov rootfs_tar halium_tar img ROOTFS_MIB work
+echo "unpacking and building $img"
+fakeroot bash -euo pipefail <<'ROOT'
+umask 022
+tar --numeric-owner -xpzf "$rootfs_tar" -C "$tree"
+tar --numeric-owner -xJf "$halium_tar" -C "$tree" --strip-components=1 system/var/lib/lxc/android/android-rootfs.img
+for d in "$work"/dl/*.deb; do
+    dpkg-deb --fsys-tarfile "$d" | tar --numeric-owner -xf - -C "$tree" --keep-directory-symlink --exclude=./usr/share/doc
+done
+chown -R 0:0 "$ov"
+cp -a --remove-destination "$ov/." "$tree/"
+# At boot, systemd moves a clock that is far behind forward to the date of this file.
+touch "$tree/usr/lib/clock-epoch"
+# Features unknown to the old e2fsck in Halium's initramfs are left out.
+mke2fs -q -t ext4 -b 4096 -O '^orphan_file,^metadata_csum_seed' -L ubuntu -m 0 \
+    -E lazy_itable_init=0,lazy_journal_init=0 -d "$tree" "$img" "${ROOTFS_MIB}M"
+ROOT
+
+# fakeroot loses file capabilities. Take them from the archive.
+echo "restoring file capabilities"
+python3 -I - "$rootfs_tar" >"$work/caps.txt" <<'PY'
+import sys, tarfile
+for m in tarfile.open(sys.argv[1]):
+    v = m.pax_headers.get("SCHILY.xattr.security.capability")
+    if v is not None:
+        print(m.name.removeprefix("."), v.encode("utf-8", "surrogateescape").hex())
+PY
+n=0
+while read -r path hex; do
+    printf "$(sed 's/../\\x&/g' <<<"$hex")" >"$work/cap.bin"
+    debugfs -w -R "ea_set -f $work/cap.bin $path security.capability" "$img" 2>&1 | grep -v '^debugfs ' && die "could not set capabilities on $path"
+    n=$((n + 1))
+done <"$work/caps.txt"
+echo "$n files with capabilities"
+e2fsck -fn "$img" >"$work/e2fsck.log" 2>&1 || { cat "$work/e2fsck.log"; die "the image has errors"; }
+
+if [ "${MAKE_USERDATA:-0}" = 1 ]; then
+    ud="$work/userdata"
+    rm -rf "$ud"
+    mkdir -p "$ud"
+    ln "$img" "$ud/ubuntu.img"
+    rm -f "$out/userdata.img"
+    export ud out
+    fakeroot bash -euc 'chown 0:0 "$ud" "$ud/ubuntu.img"; chmod 755 "$ud"
+        mke2fs -q -t ext4 -b 4096 -O "^orphan_file,^metadata_csum_seed" -L userdata -m 0 \
+            -E lazy_itable_init=0,lazy_journal_init=0 -d "$ud" "$out/userdata.img" "$((ROOTFS_MIB + 3584))M"'
+    e2fsck -fn "$out/userdata.img" >/dev/null 2>&1 || die "the userdata image has errors"
+fi
+(cd "$out" && sha256sum -- *.img >SHA256SUMS)
+echo "done: stage $STAGE"
+cat "$out/SHA256SUMS"

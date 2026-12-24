@@ -1,0 +1,10 @@
+# Runs UBports' build, with SELinux calls stubbed: the stock binary aborts when SELinux is off.
+service vndservicemanager /vendor/bin/vndservicemanager /dev/vndbinder
+    setenv LD_PRELOAD libselinux_stubs.so
+    class core
+    user system
+    group system readproc
+    onrestart class_restart main
+    onrestart class_restart hal
+    onrestart class_restart early_hal
+    shutdown critical

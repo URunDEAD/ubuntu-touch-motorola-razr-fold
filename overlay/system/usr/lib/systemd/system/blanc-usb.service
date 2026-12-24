@@ -1,0 +1,17 @@
+[Unit]
+Description=USB network and log console for first boots
+DefaultDependencies=no
+IgnoreOnIsolate=yes
+ConditionPathExists=!/userdata/.blanc-usb-moded
+Wants=sys-kernel-config.mount
+After=local-fs.target sys-kernel-config.mount
+Before=shutdown.target
+Conflicts=shutdown.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/blanc/blanc-boot usb
+Restart=on-failure
+RestartSec=5

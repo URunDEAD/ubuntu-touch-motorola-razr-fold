@@ -1,0 +1,23 @@
+[Unit]
+Description=SSH on the USB network, keys only
+# Early, and without PAM, so that a stalled container or a failed boot can still be inspected.
+DefaultDependencies=no
+IgnoreOnIsolate=yes
+Conflicts=shutdown.target
+Before=shutdown.target
+Requires=blanc-usb.service
+After=blanc-usb.service local-fs.target
+ConditionPathExists=!/userdata/.blanc-usb-moded
+ConditionFileNotEmpty=/usr/share/blanc/ssh/phablet
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+RuntimeDirectory=sshd
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+ExecStartPre=/usr/bin/ssh-generate-hostkeys
+ExecStart=/usr/sbin/sshd -D -o ListenAddress=10.15.19.82:8022 -o UsePAM=no -o PasswordAuthentication=no -o PermitEmptyPasswords=no -o KbdInteractiveAuthentication=no -o PermitRootLogin=no -o AllowUsers=phablet -o AuthorizedKeysFile=/usr/share/blanc/ssh/%%u
+KillMode=process
+Restart=always
+RestartSec=3

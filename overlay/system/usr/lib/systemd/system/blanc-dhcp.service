@@ -1,0 +1,15 @@
+[Unit]
+Description=Address for the computer on the USB network
+DefaultDependencies=no
+IgnoreOnIsolate=yes
+Conflicts=shutdown.target
+Before=shutdown.target
+Requires=blanc-usb.service
+After=blanc-usb.service
+ConditionPathExists=!/userdata/.blanc-usb-moded
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/bin/busybox udhcpd -f /run/blanc/udhcpd.conf
+Restart=always
+RestartSec=5

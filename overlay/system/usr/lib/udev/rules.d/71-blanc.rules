@@ -1,0 +1,16 @@
+# Nodes that processes on the Ubuntu side open. Android's own ueventd covers the container.
+ACTION!="remove", KERNEL=="kgsl-3d0", MODE="0666"
+ACTION!="remove", SUBSYSTEM=="dma_heap", GROUP="system", MODE="0444"
+ACTION!="remove", SUBSYSTEM=="drm", KERNEL=="card0|renderD*", GROUP="video", MODE="0660"
+ACTION!="remove", KERNEL=="ashmem*", MODE="0666"
+ACTION!="remove", KERNEL=="binder|hwbinder|vndbinder", MODE="0666"
+ACTION!="remove", KERNEL=="uhid", GROUP="system", MODE="0660"
+ACTION!="remove", KERNEL=="qcom_haptic", GROUP="system", MODE="0660"
+
+# Inner display only: hide the cover display's touch and pen, both pens (untested), and helper
+# devices that look like touchpads. The inner touchscreen is "gdix_input_agent".
+SUBSYSTEM!="input", GOTO="blanc_end"
+KERNEL!="event*", GOTO="blanc_end"
+ATTRS{name}=="gdix_input_agent1|goodix_stylus_input|goodix_stylus_input1", ENV{LIBINPUT_IGNORE_DEVICE}="1"
+ATTRS{name}=="moto_foldable_touchpad|double-tap|s-double-tap|Moto CapSense *", ENV{LIBINPUT_IGNORE_DEVICE}="1"
+LABEL="blanc_end"

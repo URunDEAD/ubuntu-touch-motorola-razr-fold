@@ -1,0 +1,16 @@
+[Unit]
+Description=Journal on the USB serial port (output only)
+DefaultDependencies=no
+IgnoreOnIsolate=yes
+Conflicts=shutdown.target
+Before=shutdown.target
+Requires=blanc-usb.service
+After=blanc-usb.service
+ConditionPathExists=!/userdata/.blanc-usb-moded
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/journalctl -b -f -n all -o short-monotonic --no-hostname
+StandardOutput=file:/dev/ttyGS0
+Restart=always
+RestartSec=5

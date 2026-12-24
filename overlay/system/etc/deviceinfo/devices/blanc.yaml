@@ -1,0 +1,18 @@
+# Motorola Razr Fold. The name comes from ro.product.vendor.device.
+# GridUnit: stock density 420 / 160 * 8 = 21, so the inner display (2232x2484) is about 106 x 118 units.
+# DeviceType tablet: the inner display is wide enough for the side stage. Its native mode is portrait.
+# Inner display only. The cover display (1080x2520, also density 420) needs fold support first.
+blanc:
+  Name: blanc
+  PrettyName: Motorola Razr Fold
+  Vendor: Motorola
+  DeviceType: tablet
+  GridUnit: 21
+  WebkitDpr: 2.5
+  SupportedOrientations:
+    - Portrait
+    - InvertedPortrait
+    - Landscape
+    - InvertedLandscape
+  PrimaryOrientation: Portrait
+  OfonoPlugin: binder

@@ -1,0 +1,7 @@
+#!/bin/sh
+# Android 16's libcutils opens /dev/ashmem<boot id>. The container creates it only for itself,
+# but vendor libraries loaded on the Ubuntu side need it too.
+id=$(cat /proc/sys/kernel/random/boot_id)
+if [ -c /dev/ashmem ] && [ ! -e "/dev/ashmem$id" ]; then
+    ln -s ashmem "/dev/ashmem$id"
+fi

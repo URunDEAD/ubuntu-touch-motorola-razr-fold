@@ -1,0 +1,11 @@
+[Unit]
+Description=Write-protect flash and mount the Android partitions read-only
+DefaultDependencies=no
+Requires=mount-android-system.service
+After=mount-android-system.service
+Before=mount-android-partitions.service sysinit.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/blanc/blanc-boot storage

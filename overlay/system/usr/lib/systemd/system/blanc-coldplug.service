@@ -1,0 +1,12 @@
+# Ubuntu Touch triggers udev once the container runs. While the container is held, do it here.
+[Unit]
+Description=Trigger udev while the Android container is held
+DefaultDependencies=no
+ConditionPathExists=/usr/share/blanc/hold-container
+ConditionPathExists=!/userdata/.blanc-container
+After=lxc-android-config.service
+Before=systemd-udev-trigger.service sysinit.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl start systemd-udev-trigger-real.service

@@ -1,0 +1,16 @@
+[package]
+name = "blanc-boot"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Early boot helper for Ubuntu Touch on the Razr Fold: write guard, slot-correct read-only mounts, USB network"
+
+[dependencies]
+libc = "0.2"
+sha2 = "0.10"
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+strip = true

@@ -1,0 +1,2 @@
+# Emptied on purpose. The stock file builds its own USB gadgets and would take the port away
+# from Ubuntu Touch, ending the SSH connection.

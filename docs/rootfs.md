@@ -1,0 +1,172 @@
+# Root filesystem
+
+Everything above the kernel for a first Ubuntu Touch 24.04-2.x boot. **Nothing here has run on the phone yet.**
+Statements about boot behaviour come from reading the scripts and the stock firmware (build `W3WB36.36-80-3`), unless marked otherwise.
+
+## Pieces
+
+| Piece | Where it comes from |
+|---|---|
+| Ubuntu Touch root filesystem | UBports `24.04-2.x` arm64, build 205 (2026-12-23) |
+| Halium 16 system image | UBports `halium-16.0` generic arm64, build 173 (2026-12-19), stored inside the root filesystem as `/var/lib/lxc/android/android-rootfs.img` |
+| libhybris | Already in build 205: `0.1.0+git20260624+7079712`, with the Android 16 work. No extra build needed |
+| Sound modules, libgbinder | Two newer UBports packages that speak the AIDL sound HAL |
+| `vndservicemanager` | UBports' build. The stock one aborts when SELinux is off |
+| Phone-specific files | [`overlay/system`](../overlay/system), copied to `/` |
+| `blanc-boot` | [Rust helper](../rootfs/blanc-boot): write guard, Android mounts, USB network |
+| Vendor, odm, module partitions | The phone's own stock partitions, mounted read-only. Not in the image and not in this repository |
+
+Exact addresses and SHA-256 sums are in [`rootfs/sources.txt`](../rootfs/sources.txt). For the first two, the MD5 also matches the
+fingerprint UBports' build server publishes. That server deletes old builds, so keep the downloads.
+
+## Build and check
+
+```
+SSH_PUBKEY=~/.ssh/id_ed25519.pub rootfs/build-rootfs /path/work /path/out
+rootfs/check-rootfs /path/out/ubuntu.img
+```
+
+The build needs no root rights and never contacts a phone. The check uses `sudo` only to loop-mount the image read-only.
+Needed: `cargo` with the `aarch64-unknown-linux-musl` target, `rust-lld`, `fakeroot`, `e2fsprogs`, `dpkg-deb`, `curl`, `xz`, `python3`.
+
+## Stages
+
+The image starts only as much as `STAGE` allows. A held stage can be released over SSH without a new image:
+
+| Stage | Starts | Release later with |
+|---|---|---|
+| `storage` (default) | systemd, write guard, read-only Android mounts, USB network, SSH | |
+| `container` | also the Android container and the services that need it | `sudo touch /userdata/.blanc-container`, then reboot |
+| `ui` | also the display and Lomiri | `sudo touch /userdata/.blanc-ui`, then reboot |
+
+`/userdata/.blanc-usb-moded` hands USB to Ubuntu Touch's usual `usb-moded`. Do that last: usb-moded needs the audio DSP to detect a cable.
+
+## Access over USB
+
+- The phone is `10.15.19.82`, SSH port `8022`, user `phablet`. The computer gets an address by DHCP.
+- `ssh -p 8022 phablet@10.15.19.82`. Only the key given at build time works; its comment is removed from the image.
+- No password is set or published. Ubuntu Touch ships `phablet` with an *empty* password and a rescue SSH service that accepts it.
+  Both SSH services here refuse passwords. The empty password still works for `sudo` and on the phone itself until the setup wizard sets one.
+- A USB serial port (`/dev/ttyACM*` on the computer) prints the journal. It takes no input. Treat captured logs as private.
+- adb is not started.
+
+## How the image reaches the phone
+
+**Route A, memory only (do this first).** The initramfs opens the USB network, receives `ubuntu.img` into a tmpfs (about 3.3 GiB of real data,
+the file is sparse), and uses a second tmpfs as `/userdata`. Nothing on flash is written, and a power cycle returns to Android.
+`blanc-boot` notices that `/userdata` is not on flash and write-protects every disk. Nothing survives a restart, so build the image with the wanted
+`STAGE` instead of using the marker files. This needs initramfs support that does not exist yet.
+
+**Route B, on userdata.** `MAKE_USERDATA=1` also makes `userdata.img`, an 8 GiB ext4 filesystem that contains `ubuntu.img`. Writing it
+**destroys all user data**, needs the owner's explicit approval, and is blocked by [safety rule 2](safety.md) until a stock package for the installed
+build is on disk. Android will ask to reset the phone when it finds this filesystem. It does not need resizing for a first boot.
+
+In both routes the kernel comes from `boot`, and the initramfs probably has to be embedded in it (see [plan.md](plan.md), known traps).
+
+### What the initramfs must do
+
+A stock Halium initramfs is **not** suitable. Ours must:
+
+1. Take the slot from `/proc/bootconfig`. Halium's script reads only `/proc/cmdline` and falls back to `_a`; this phone runs `_b`.
+2. Not run `parse-android-dynparts`. Upstream reads table 0 of `super` only, which describes slot a. In the factory table `vendor_b` is empty,
+   so slot b must be read from table 1. `blanc-boot` does this later; the initramfs does not need `super` at all.
+3. Write-protect every disk before mounting anything, and run no `e2fsck -y`, `resize2fs` or `mke2fs`.
+4. Load the modules in `modules.load.recovery`, in dependency order. The normal list has no USB modules, and in the `storage` stage nothing else loads them.
+5. Mount `ubuntu.img` as root and the user data at `/userdata`, bind the paths in `/etc/system-image/writable-paths`,
+   and provide the result as `/etc/fstab`, as Halium's `process_bind_mounts` does. Without this, much of systemd fails on the read-only root.
+6. Leave `/android/vendor`, `/android/odm`, `/android/metadata` and `/android/mnt` unmounted.
+7. Copy vendor_boot's `first_stage_ramdisk` to `/run/first_stage_ramdisk`, and start `/sbin/init`.
+
+## What can write to phone storage at boot
+
+The read-only flag set by the guard (`BLKROSET`) stops programs from writing to the device and stops read-write mounts.
+It does **not** stop kernel code that submits its own writes, for example through a writable device-mapper node: kernel 6.12 only logs a warning
+(`bio_check_ro` in `block/blk-core.c`). So `blanc-boot` also makes its mapper nodes read-only. Programs running as root can clear the flag.
+
+| Path | Effect | How it is disabled |
+|---|---|---|
+| Halium initramfs, `mke2fs` | **Formats userdata** if its first 4096 bytes are zero. Only in the variants of UBports' `motorola-eqe` and Pixel 9 ports, not in `halium-gki` | Do not use those variants (rule 3 above) |
+| Halium initramfs, first mount and `e2fsck -y` | Replays the journal and repairs userdata without asking | Rule 3 |
+| Halium initramfs, `resize_userdata_if_needed` | Grows the filesystem to the partition. By reading, it does nothing for `/dev/sd*`; ports patch that | Rule 3 |
+| Halium initramfs, `.writable_image`, `.writable_device_image` markers | Mounts the root filesystem or system image read-write | Do not create them. The image is briefly mounted read-write even without them |
+| Halium recovery, `system-image-upgrader` | Formats and resizes the data partition | Do not install a UBports recovery |
+| `mount-android-partitions`, stock fstab | Mounts `metadata`, `persist`, `prodpersist` and `logks` **read-write** | `blanc-boot` occupies those mount points first. `persist` and `prodpersist` are shown read-only with changes kept in memory; the others are empty and in memory |
+| Same script | Creates `/userdata/.fscrypt` and may delete `/userdata/cache` | Accepted: only inside our own userdata |
+| Android `init`, `mount_all`, formattable partitions | Stock would format userdata, metadata, logks and prodpersist if unreadable | Halium 16 replaces `mount_all` (its `init` holds the message "ignoring mount for formattable partition" and no formatting tool). The guard is a second barrier |
+| Android `vold` | Contains `make_f2fs` | Halium's patch removes the encrypted-userdata path; partitions are write-protected |
+| `rmt_storage` | Writes modem calibration and identity: `modemst1`, `modemst2`, `fsc` | Not started (vendor file replaced). Mobile network stays off |
+| `init.oem.hw.sh` | Writes hardware settings and counters to `hw`/`utags` through a kernel driver | Write-protected. **Not proven**: the driver's source was not checked |
+| `init.mmi.touch.sh`, `touchUpg` | Can reflash the touch controller; counts failures in the settings partition | Replaced by an empty script |
+| `init.mmi.wls.sh` | Asks the wireless charging chip to update its firmware after every boot | Replaced by an empty script |
+| Android `init`, reboot to recovery or bootloader | Writes a command to `misc`. `init.mmi.rc` does this if modem detection fails | Write-protected |
+| Boot control HAL | Can change slot flags in the partition table | Nothing calls it. The table of the disk that holds userdata stays writable in route B |
+| Secure storage (`qseecomd`, KeyMint, fingerprint) | Uses the UFS RPMB area through a separate interface | **Not blocked.** Android does the same at each boot |
+| `factory-wipe.service` | Runs only if `/userdata/.factory_wipe` exists. It removes the marker and powers off; the initramfs or recovery would do the wipe | Do not create the marker |
+| `userdata-SWAP.img.swap`, `zram-touch`, `fstrim.timer` | Swap file only if `/userdata/SWAP.img` exists; zram is memory; trim affects mounted, writable filesystems only | Nothing to do |
+
+If the guard cannot protect every partition, it fails, and neither the Android mounts nor the container start. SSH still works.
+To allow a partition, list its name in `/usr/share/blanc/write-allow` in the overlay. Do not do this without a backup of that partition.
+
+**Slot flags:** the bootloader counts failed starts of a slot that is not marked successful and may then switch slots, which
+[safety.md](safety.md) forbids. Check `slot-successful` and `slot-retry-count` with `getvar all` before and after each test.
+
+## Display, sensors, Bluetooth, sound
+
+- Inner display only. Grid unit **21** (stock density 420 / 160 x 8), about 106 x 118 units. 18 shows more, 24 is larger.
+  The cover display has the same density, so 21 fits it too.
+- The composer (AIDL version 4) and the gralloc mapper (version 5, `mapper.qti.so`) are newer than those most ports use. Whether Mir and
+  libhybris drive them is the biggest open question above the kernel.
+- Cover touch, both pens and the helper touchpads are hidden from libinput for now (`71-blanc.rules`).
+- Sensors and vibration wait for the vendor services `vendor.sensors-hal-multihal` and `vendor.qti.vibrator`.
+- Bluetooth needs `hci_vhci.ko` from our kernel build: pass it as `HCI_VHCI=`.
+- Sound: the stock HAL is AIDL only. The newer UBports modules support that; untested here.
+
+## Touch needs a different program than expected
+
+`com.motorola.hardware.display.touch-service` and `stylus-service` only *configure* touch. The program that turns raw frames into touches is
+**`/vendor/bin/odm_tsc`**. It ran as `odm_tsc` and `odm_tsc1` on the phone under stock Android, on both builds.
+
+| | `odm_tsc -d 0` (inner), `-d 1` (cover) | `touch-service`, `stylus-service` |
+|---|---|---|
+| Service names | `odm_tsc`, `odm_tsc1` | `vendor.mot.touch-hal`, `vendor.mot.stylus-hal` |
+| Started by | `init.mmi.overlay.rc`, at the end of `on boot`; marked `disabled` otherwise | class `hal` |
+| User, rights | `system`, `CAP_SYS_NICE` (real-time priority 49, CPUs 4-7) | `system`, none |
+| Devices | `/dev/thp`, `/dev/thp1`, `/dev/input_agent`, `/dev/input_agent1` | `/sys/class/touchscreen/{primary,secondary}/*`, `/dev/tp_tools` |
+| Kernel module | `goodix_brl_thp`, blocklisted and loaded separately by the same `.rc` file at `late-init` | same |
+| Libraries | loads `/vendor/lib64/libgdix_tsc.so`, which loads `libgdix_afe`, `libgdix_tsd`, `libgdix_tsa_blanc`; otherwise only `liblog`, `libc++`, `libcutils` | `libbinder_ndk`, `libhidlbase`, `com.motorola.hardware.display.{touch,stylus}-V4-ndk.so` |
+| Files | `/data/vendor/touchscreen/fw/`, copied from `/vendor/etc/thp` by `init.mmi.overlay.rc` | `/data/vendor/touchrec/` |
+| Properties | `ro.vendor.touch.tsa_name` (set in the vendor's `build.prop`), `ro.build.type` | `persist.vendor.touch.hardware_fold_status` |
+| SELinux | domain `odm_tsc`; types `thp_device`, `vendor_touch_data_file`. No checks in its code were found, so it should run with SELinux off | domains `hal_mottouch_default`, `hal_motstylus_default`; needs only the service manager |
+
+All of this is in the vendor partition and its `.rc` files are left unchanged, so the container should start it. `/data` must be writable, which it is
+(it lives in `/userdata/android-data`).
+
+## Likely first-boot failures, in order
+
+Watch USB from the computer with `sudo dmesg -w`. "Serial" is the journal on `/dev/ttyACM*`.
+
+| # | What you see | Likely cause | Check |
+|---|---|---|---|
+| 1 | Android starts, or the bootloader returns | Image refused, or the flashed initramfs was used instead of ours | `getvar all` before and after; the kernel version and marker once Android is up |
+| 2 | Black screen, no USB, restarts by itself | Kernel panic, or a module that does not load | Back in Android or the diagnostic image: `/sys/fs/pstore`. It may be empty |
+| 3 | Black screen, no USB, stays that way | USB modules missing, or a wrong load order | Compare with the diagnostic initramfs, which uses the same modules. Hold the power key to restart |
+| 4 | USB from the initramfs appears, then disappears for good | No root filesystem, or systemd stopped early | Initramfs log. Check that `/sbin/init` and `/etc/fstab` were prepared (rule 5) |
+| 5 | Serial works, no network | NCM or address problem | On the computer: `ip addr`. On serial: `blanc-usb`, `blanc-dhcp` |
+| 6 | Network works, SSH refused or closed | `/etc/ssh` not writable, so no host keys; or another key | Serial: `blanc-ssh`. `ssh -v` |
+| 7 | SSH works, `blanc-storage` failed | Slot unknown, guard incomplete, update not merged, or mapper error | `journalctl -b -u blanc-storage`; `/run/blanc`; `cat /sys/class/block/sd*/ro` |
+| 8 | Many units fail | Kernel options missing (`FHANDLE`, `DEVTMPFS`, `TMPFS_XATTR`, AppArmor) | `systemctl --failed`; `zcat /proc/config.gz` |
+| 9 | Container does not start | `PID_NS` or `SYSVIPC` missing, or no binder nodes | `journalctl -b -u lxc-android-config`; `ls -l /dev/binderfs`; `lxc-start -n android -F -l DEBUG` |
+| 10 | Container restarts in a loop | `vndservicemanager` or another critical service aborts; `.rc` file ignored as insecure | `sudo dmesg \| grep init:`; `getprop \| grep init.svc`; `sudo lxc-attach -n android -- /system/bin/logcat -b all -d` |
+| 11 | USB drops when the container starts | The vendor side took the port, or the DSP changed its role | Serial goes silent at the same time. Check that `init.mmi.usb.rc` is replaced: `mount \| grep init.mmi.usb` |
+| 12 | Phone restarts about 10 to 60 s after the container starts | Watchdog, a crashed subsystem, or a vendor reboot request | pstore; last lines on serial; look for `super_image_failure` and `sys.powerctl` |
+| 13 | Screen stays black in stage `ui` | Composer or mapper not usable through libhybris | `test_hwcomposer`; `journalctl -b -u lightdm`; `/var/log/lightdm`; `getprop init.svc.vendor.qti.hardware.display.composer` |
+| 14 | Picture on the wrong or on both displays | The cover panel appears as a second display | Compare `/sys/class/drm/card0-DSI-*/{status,dpms}`; display 0 of the composer is the inner panel |
+| 15 | Picture, but no touch | `odm_tsc` or `goodix_brl_thp` not running | `lsmod \| grep goodix`; `getprop init.svc.odm_tsc`; `ls -l /dev/thp /dev/input_agent`; `sudo test_input` or `sudo od -tx1 /dev/input/eventN` for the `gdix_input_agent` device |
+| 16 | Touch works, but apps close at once | AppArmor rules or static TLS space | `dmesg \| grep DENIED`; look for "cannot allocate memory in static TLS block" |
+| 17 | No sound, Bluetooth, sensors or mobile network | Expected at first | `systemctl status pulseaudio --user`, `bluebinder`, `sensorfwd`. Mobile network is off on purpose |
+
+## Credits
+
+The structure follows [giuliac-ut](https://github.com/alpha-liu-01/giuliac-ut) (MIT, with GPL-3.0 parts) and UBports' `halium-gki` and
+Pixel 9 (`google-zumapro`, Apache-2.0) ports, which first documented several of the workarounds used here. The files in this repository were
+written for this phone; the AppArmor paths come from the Pixel 9 port.
