@@ -6,6 +6,7 @@ Work in progress. **Nothing here boots Ubuntu Touch yet.** Do not flash anything
 |---|---|
 | Bootloader unlock | Done with Motorola's official code |
 | Device facts | Recorded in [docs/device.md](docs/device.md) |
+| Feature goals | [docs/features.md](docs/features.md) |
 | Safety rules and guarded tooling | [docs/safety.md](docs/safety.md), `tools/pfastboot` |
 | Stock restore path | Not verified yet |
 | First RAM-booted image | Not started |
