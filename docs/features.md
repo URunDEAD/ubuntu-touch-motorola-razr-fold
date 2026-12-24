@@ -109,18 +109,34 @@ Status: `todo`, `partial`, `works`, `n/a` (hardware absent), `blocked` (outside 
 
 ## Part 2: Razr Fold features (second priority)
 
-Draft headings; hardware details are still being researched and checked on the phone.
+Evidence is what stock Android exposes on the phone. It shows the hardware is there, not that Linux can use it.
 
-| Feature | Status |
-|---|---|
-| Pen input on the displays | todo |
-| Inner display | todo |
-| Cover display | todo |
-| Switching displays on fold and unfold | todo |
-| Hinge angle and postures | todo |
-| High refresh rate | todo |
-| All rear and selfie cameras | todo |
-| Fast and wireless charging | todo |
-| eSIM and dual SIM | todo |
-| 5G | todo |
-| Desktop mode | todo |
+| Feature | Status | Evidence on the phone |
+|---|---|---|
+| Inner display | todo | 2232x2484; modes up to 120 Hz seen, assignment to panel to confirm |
+| Cover display | todo | 1080x2520; modes up to 165 Hz seen, assignment to panel to confirm |
+| Switching displays on fold and unfold | todo | Android device states; `MotFlip_LID` |
+| Hinge angle and postures | todo | `Hinge Angle` sensor |
+| High and variable refresh rate | todo | 24, 30, 60, 90, 120 and 165 Hz modes listed |
+| HDR | todo | HDR types reported by the display |
+| Pen: position and pressure | todo | stylus input device, 4096 pressure levels |
+| Pen: tilt | todo | stylus input device, -90 to 90 on both axes |
+| Pen: buttons | todo | three stylus buttons declared |
+| Pen on the cover display | todo | second stylus device present; to confirm |
+| Touch strip or touchpad mode | todo | `moto_foldable_touchpad`; purpose to confirm |
+| All rear and front cameras | todo | 7 camera HAL devices, some may be logical |
+| Fingerprint reader | todo | `goodix_fod_mmi`; location to confirm |
+| Face unlock | todo | face HAL and feature flag |
+| Dual SIM and eSIM | todo | eUICC feature flags |
+| 5G | todo | to confirm |
+| Satellite messaging | todo | feature flag only; may depend on carrier |
+| UWB | todo | feature flag and HAL |
+| NFC card emulation | todo | feature flags |
+| Wi-Fi Direct, Aware and RTT | todo | feature flags |
+| Wireless charging | todo | Motorola wireless charging HAL |
+| Reverse wireless charging | todo | Motorola power-share HAL |
+| Fast wired charging | todo | to confirm |
+| Desktop mode on an external display | todo | Motorola mobile desktop package |
+| Barometer, compass, step counter | todo | sensors listed |
+| Lift, flip and chop gestures | todo | Motorola sensors listed |
+| Phone case detection | todo | `phone_case_hall_sensor` |
