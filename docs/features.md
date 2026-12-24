@@ -13,6 +13,7 @@ Status: `todo`, `partial`, `works`, `n/a` (hardware absent), `blocked` (outside 
 | Manual brightness | todo |
 | Torchlight | todo |
 | Vibration | todo |
+| Notification LED | todo (none documented; to confirm) |
 
 ### Camera
 
@@ -37,6 +38,7 @@ Status: `todo`, `partial`, `works`, `n/a` (hardware absent), `blocked` (outside 
 | Change audio routings | todo |
 | Voice in calls | todo |
 | Volume control in calls | todo |
+| Dual SIM | todo |
 
 ### Endurance
 
@@ -57,9 +59,11 @@ Status: `todo`, `partial`, `works`, `n/a` (hardware absent), `blocked` (outside 
 | Feature | Status |
 |---|---|
 | AppArmor patches | todo |
+| Anbox patches | n/a (deprecated) |
 | Battery percentage | todo |
 | Offline charging | todo |
 | Online charging | todo |
+| Wireless charging | todo |
 | Recovery image | todo |
 | Reset to factory defaults | todo |
 | SD card storage | n/a (no slot) |
@@ -98,6 +102,7 @@ Status: `todo`, `partial`, `works`, `n/a` (hardware absent), `blocked` (outside 
 | Loudspeaker | todo |
 | Microphone | todo |
 | Volume control | todo |
+| FM radio | n/a (not supported) |
 
 ### USB
 
@@ -128,13 +133,12 @@ Evidence is what stock Android exposes on the phone. It shows the hardware is th
 | All rear and front cameras | todo | 7 camera HAL devices, some may be logical |
 | Fingerprint reader | todo | `goodix_fod_mmi`; location to confirm |
 | Face unlock | todo | face HAL and feature flag |
-| Dual SIM and eSIM | todo | eUICC feature flags |
+| eSIM | todo | eUICC feature flags |
 | 5G | todo | to confirm |
 | Satellite messaging | todo | feature flag only; may depend on carrier |
 | UWB | todo | feature flag and HAL |
 | NFC card emulation | todo | feature flags |
 | Wi-Fi Direct, Aware and RTT | todo | feature flags |
-| Wireless charging | todo | Motorola wireless charging HAL |
 | Reverse wireless charging | todo | Motorola power-share HAL |
 | Fast wired charging | todo | 80 W per Motorola |
 | Desktop mode on an external display | todo | Motorola mobile desktop package |
