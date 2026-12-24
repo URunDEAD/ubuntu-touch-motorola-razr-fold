@@ -17,6 +17,7 @@ tested from memory too, including a second start; it has never been written to t
 | `hwc-inner-only` | [Rust library](../rootfs/hwc-inner-only): shows the compositor only the inner display and switches the cover display off |
 | `absent-services` | [Rust program](../rootfs/absent-services): answers for Android services the drivers wait for |
 | `display-rate` | [Rust program](../rootfs/display-rate): sets the inner display to 120 Hz before the compositor starts |
+| `pen` | [Rust program](../rootfs/pen): passes the pen on as touch. Off until tried with a real pen |
 | `connectivity-native` | [Rust library](../rootfs/connectivity-native): stand-in the modem's network daemon is linked against |
 | Patched packages | [`rootfs/patches`](../rootfs/patches/README.md): camera, sound and frame rate fixes, passed in as `LOCAL_DEBS` |
 | Vendor, odm, module partitions | The phone's own stock partitions, mounted read-only. Not in the image and not in this repository |
@@ -197,3 +198,16 @@ Watch USB from the computer with `sudo dmesg -w`. "Serial" is the journal on `/d
 The structure follows [giuliac-ut](https://github.com/alpha-liu-01/giuliac-ut) (MIT, with GPL-3.0 parts) and UBports' `halium-gki` and
 Pixel 9 (`google-zumapro`, Apache-2.0) ports, which first documented several of the workarounds used here. The files in this repository were
 written for this phone; the AppArmor paths come from the Pixel 9 port.
+
+## Orientation
+
+The inner panel is mounted sideways: its left edge is the phone's top. Android hides this
+(`ro.surface_flinger.primary_display_orientation` is 270), Ubuntu Touch shows the panel as it is, 2484x2232. Three settings follow:
+
+- Touchscreen and pen count in the upright position. `71-blanc.rules` turns them with `LIBINPUT_CALIBRATION_MATRIX`.
+- The motion sensors must match the panel: `sensord.conf.d/40-blanc.conf` turns accelerometer and magnetometer.
+- `blanc.yaml`: upright is "inverted portrait", and an app's "portrait" is mapped to it.
+
+A test touchscreen must use the real one's name and axes (0-35711 by 0-39743), or it does not show such an error. Holding the phone
+upright can be simulated while it lies face up with the accelerometer matrix `0,0,-1,1,0,0,0,-1,0`.
+Not checked: compass direction, camera picture orientation, gyroscope (sensorfw has no setting for it).

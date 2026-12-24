@@ -94,7 +94,7 @@ part named in the row was measured and the rest was not.
 | Fingerprint reader | partial (service and driver talk to each other; no finger enrolled) |
 | GPS | works (position after about 10 s, accurate to 4 m; satellite data was fresh, a cold start is untested) |
 | Proximity | partial (sensor delivers values; not tested in a call) |
-| Rotation | partial (sensor delivers values; turning the screen not tested) |
+| Rotation | partial (upright, upside down and flat checked by simulating the sensor; not turned by hand yet. After a start lying flat, the picture stays sideways until the phone is lifted) |
 | Touchscreen | partial (the interface reacts to injected touches; no finger yet) |
 | Double touch to wake | todo |
 
@@ -136,7 +136,7 @@ Evidence is what stock Android exposes on the phone. It shows the hardware is th
 | Hinge angle and postures | todo | `Hinge Angle` sensor |
 | High and variable refresh rate | partial (inner display fixed at 120 Hz: an animation in an app draws 120 frames per second; an idle display draws only a few. The rate does not adapt; power use not measured) | 24, 30, 60, 90, 120 and 165 Hz modes listed |
 | HDR | todo | HDR types reported by the display |
-| Pen: position and pressure | todo | stylus input device, 4096 pressure levels |
+| Pen: position and pressure | partial (position works as a finger with a simulated pen; not tried with a real one, off until then: `sudo touch /userdata/.blanc-pen`. Pressure is dropped) | stylus input device, 4096 pressure levels |
 | Pen: tilt | todo | stylus input device, -90 to 90 on both axes |
 | Pen: hover | todo | Motorola's documentation |
 | Pen: button | todo | one button documented; the driver declares three codes |

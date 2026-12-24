@@ -26,7 +26,7 @@ ok $d "overlay files are in place"
 ok $? "vendor replacements, keys and helper belong to root and are not writable by others"
 file -b "$m/usr/libexec/blanc/blanc-boot" | grep -q 'ARM aarch64.*statically linked'; ok $? "helper is a static arm64 program"
 [ -x "$m/usr/share/halium-overlay/vendor/bin/vndservicemanager" ]; ok $? "vndservicemanager is executable"
-[ -x "$m/usr/libexec/blanc/blanc-absent-services" ] && [ -x "$m/usr/libexec/blanc/blanc-display-rate" ]; ok $? "the driver helpers are executable"
+[ -x "$m/usr/libexec/blanc/blanc-absent-services" ] && [ -x "$m/usr/libexec/blanc/blanc-display-rate" ] && [ -x "$m/usr/libexec/blanc/blanc-pen" ]; ok $? "the driver helpers are executable"
 for q in 5 6; do
     grep -q handleScreenRefreshRateChange "$m/usr/lib/aarch64-linux-gnu/qt$q/plugins/platforms/libqpa-ubuntumirclient.so"
     ok $? "Qt $q apps learn the display's frame rate"

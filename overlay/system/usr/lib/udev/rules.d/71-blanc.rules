@@ -13,6 +13,8 @@ SUBSYSTEM!="input", GOTO="blanc_end"
 KERNEL!="event*", GOTO="blanc_end"
 ATTRS{name}=="gdix_input_agent1|goodix_stylus_input|goodix_stylus_input1", ENV{LIBINPUT_IGNORE_DEVICE}="1"
 ATTRS{name}=="moto_foldable_touchpad|double-tap|s-double-tap|Moto CapSense *", ENV{LIBINPUT_IGNORE_DEVICE}="1"
+# The touchscreen counts in the phone's upright position, the display is mounted sideways.
+ATTRS{name}=="gdix_input_agent|blanc-pen", ENV{LIBINPUT_CALIBRATION_MATRIX}="0 1 0 -1 0 1"
 LABEL="blanc_end"
 
 # Flashlight switch in the power indicator, which runs as the user

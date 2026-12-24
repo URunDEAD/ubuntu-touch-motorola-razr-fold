@@ -16,7 +16,7 @@ Small is days, medium is weeks, large is months, for one person.
 | Hinge angle | sensorfw has no adaptor | small |
 | Fixed 120 Hz | Done: set through the vendor's display service before the compositor starts | |
 | Wired monitor | Output unconfirmed | small to medium |
-| Pen as pointer | Zero axis resolution; Mir ignores tablets | small with a uinput helper |
+| Pen as a finger | Helper written, checked with a simulated pen; needs a real one | |
 | Display handover on fold | Display, touch and shell changes | medium to large |
 | Selfie, ultrawide and telephoto cameras | Fold state and hidden camera ids | medium to large |
 | Always-on display | Only the lowest layer supports it | medium |

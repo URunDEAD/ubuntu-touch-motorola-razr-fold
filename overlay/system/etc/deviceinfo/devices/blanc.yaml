@@ -1,6 +1,8 @@
 # Motorola Razr Fold. The name comes from ro.product.vendor.device.
 # GridUnit: stock density 420 / 160 * 8 = 21, so the inner display (2232x2484) is about 106 x 118 units.
-# DeviceType tablet: the inner display is wide enough for the side stage. Its native mode is portrait.
+# DeviceType tablet: the inner display is wide enough for the side stage.
+# The panel is mounted sideways (ro.surface_flinger.primary_display_orientation is 270): Mir sees
+# 2484x2232, and its left edge is the phone's top. Held upright is therefore "inverted portrait".
 # Inner display only. The cover display (1080x2520, also density 420) needs fold support first.
 blanc:
   Name: blanc
@@ -14,7 +16,10 @@ blanc:
     - InvertedPortrait
     - Landscape
     - InvertedLandscape
-  PrimaryOrientation: Portrait
+  PrimaryOrientation: InvertedPortrait
+  # So that an app that only allows portrait stands upright and not on its head.
+  PortraitOrientation: InvertedPortrait
+  InvertedPortraitOrientation: Portrait
   OfonoPlugin: binder
   # The stock sound HAL is AIDL only. Without this, the module picks libhardware because
   # audio_policy_configuration.xml exists, and crashes on the missing create_audio_patch.

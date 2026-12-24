@@ -1,0 +1,15 @@
+[package]
+name = "blanc-pen"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Makes the pen of the Motorola Razr Fold usable as a finger"
+
+[dependencies]
+libc = "0.2"
+
+[profile.release]
+panic = "abort"
+lto = true
+opt-level = "s"
+strip = true
