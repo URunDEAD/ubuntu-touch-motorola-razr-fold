@@ -1,0 +1,2 @@
+# Empty on purpose: avf_qcvm_manager needs Android's virtualization module, which Halium does not have.
+# It could never start, and init tried again every 5 seconds.

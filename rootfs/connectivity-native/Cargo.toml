@@ -1,0 +1,18 @@
+[package]
+name = "connectivity-native"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Stand-in for a library of Android's tethering module that the modem's network daemon needs"
+
+[lib]
+crate-type = ["cdylib"]
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+lto = true
+opt-level = "s"
+strip = "debuginfo"
