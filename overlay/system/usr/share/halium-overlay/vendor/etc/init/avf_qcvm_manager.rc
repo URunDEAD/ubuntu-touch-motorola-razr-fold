@@ -1,2 +1,10 @@
-# Empty on purpose: avf_qcvm_manager needs Android's virtualization module, which Halium does not have.
-# It could never start, and init tried again every 5 seconds.
+# avf_qcvm_manager needs Android's virtualization module, which Halium does not have. It could never
+# start, and init tried again every 5 seconds. A replaced file must exist in the vendor image, so this
+# one now holds the port's own settings.
+
+on init
+    # Camera angles for Ubuntu Touch. The cameras report 90 (rear) and 270 (front), counted from the
+    # phone's upright position. The inner display is mounted a quarter turn off, which cancels that out.
+    setprop aal.camera.orientations.0 0
+    setprop aal.camera.orientations.1 0
+    setprop aal.camera.orientations.2 0

@@ -202,12 +202,25 @@ written for this phone; the AppArmor paths come from the Pixel 9 port.
 ## Orientation
 
 The inner panel is mounted sideways: its left edge is the phone's top. Android hides this
-(`ro.surface_flinger.primary_display_orientation` is 270), Ubuntu Touch shows the panel as it is, 2484x2232. Three settings follow:
+(`ro.surface_flinger.primary_display_orientation` is 270), Ubuntu Touch shows the panel as it is, 2484x2232. Four settings follow:
 
 - Touchscreen and pen count in the upright position. `71-blanc.rules` turns them with `LIBINPUT_CALIBRATION_MATRIX`.
 - The motion sensors must match the panel: `sensord.conf.d/40-blanc.conf` turns accelerometer and magnetometer.
+- The cameras report their angle from the upright position. `avf_qcvm_manager.rc` sets `aal.camera.orientations.*`, which turns the
+  viewfinder, photos and videos. Checked on photos: 90 (rear) and 270 (front) degrees when upright, as the sensors require.
 - `blanc.yaml`: upright is "inverted portrait", and an app's "portrait" is mapped to it.
 
 A test touchscreen must use the real one's name and axes (0-35711 by 0-39743), or it does not show such an error. Holding the phone
 upright can be simulated while it lies face up with the accelerometer matrix `0,0,-1,1,0,0,0,-1,0`.
-Not checked: compass direction, camera picture orientation, gyroscope (sensorfw has no setting for it).
+Not checked: compass direction, the camera picture by eye, gyroscope (sensorfw has no setting for it).
+
+## Known faults
+
+**Rare start without sensors and camera** (1 of 17 starts on 2026-12-24/25). The sensor part of the audio DSP does not come up:
+`sscrpcd` repeats "No domains available", the camera driver waits forever for the DSP, and `MotFlip_LID` is missing. The rest works.
+Restarting the camera driver did not help; restarting the phone did. The cause is unknown. Ruled out:
+
+- Device permissions: the container has its own `/dev`, and it is right.
+- `sscrpcd` starting before the DSP's channel exists: it recovers when the channel appears later.
+
+`tools/health` shows it. If it happens, save `logcat -b all -v monotonic` at once: the repeated message pushes out the start within a minute.
