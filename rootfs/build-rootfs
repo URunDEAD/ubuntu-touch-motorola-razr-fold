@@ -45,6 +45,7 @@ echo "building blanc-boot"
 export CARGO_TARGET_DIR="$work/cargo"
 (cd "$top/rootfs/blanc-boot" && cargo build --release --locked --quiet)
 helper="$work/cargo/aarch64-unknown-linux-musl/release/blanc-boot"
+(cd "$top/rootfs/hwc-inner-only" && cargo build --release --locked --quiet)
 
 tree="$work/tree" ov="$work/overlay"
 rm -rf "$ov"
@@ -54,6 +55,7 @@ mkdir -p "$tree" "$ov"
 # Our own files. Android's init ignores .rc files that others can write.
 cp -r "$top/overlay/system/." "$ov/"
 install -D -m755 "$helper" "$ov/usr/libexec/blanc/blanc-boot"
+install -D -m644 "$work/cargo/aarch64-unknown-linux-gnu/release/libhwc_inner_only.so" "$ov/usr/lib/aarch64-linux-gnu/libhwc_inner_only.so"
 install -D -m755 "$work/dl/vndservicemanager" "$ov/usr/share/halium-overlay/vendor/bin/vndservicemanager"
 mkdir -p "$ov/usr/share/blanc/ssh"
 printf '%s\n' "$key" >"$ov/usr/share/blanc/ssh/phablet"

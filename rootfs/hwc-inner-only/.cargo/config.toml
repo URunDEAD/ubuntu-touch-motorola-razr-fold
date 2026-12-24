@@ -1,0 +1,6 @@
+[build]
+target = "aarch64-unknown-linux-gnu"
+
+[target.aarch64-unknown-linux-gnu]
+linker = "rust-lld"
+rustflags = ["-Clinker-flavor=ld.lld", "-Clink-arg=-zundefs", "-Clink-self-contained=no"]

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Adds the inner-display-only library. See rootfs/hwc-inner-only in the port's repository.
+# lsc-wrapper overwrites LD_PRELOAD, then runs this file because /usr/local/sbin comes first in PATH.
+export LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD }/usr/lib/aarch64-linux-gnu/libhwc_inner_only.so"
+exec /usr/sbin/lomiri-system-compositor "$@"
