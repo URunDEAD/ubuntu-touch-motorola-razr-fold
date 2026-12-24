@@ -29,3 +29,5 @@ blanc:
   FlashlightSysfsPath: /sys/class/leds/yellow:flash-0/brightness
   FlashlightSimpleEnableValue: "128"
   FlashlightSimpleDisableValue: "0"
+  # "Tap to wake" in the settings. The driver reads decimal numbers: 0x31 is on, 0x30 is off.
+  DoubleTapToWake: /sys/class/touchscreen/primary/gesture|49|48,/sys/class/touchscreen/secondary/gesture|49|48

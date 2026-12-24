@@ -17,7 +17,7 @@ tested from memory too, including a second start; it has never been written to t
 | `hwc-inner-only` | [Rust library](../rootfs/hwc-inner-only): shows the compositor only the inner display and switches the cover display off |
 | `absent-services` | [Rust program](../rootfs/absent-services): answers for Android services the drivers wait for |
 | `display-rate` | [Rust program](../rootfs/display-rate): sets the inner display to 120 Hz before the compositor starts |
-| `pen` | [Rust program](../rootfs/pen): passes the pen on as touch. Off until tried with a real pen |
+| `input` | [Rust program](../rootfs/input): passes the pen on as touch (off until tried with a real pen), and a double tap as the wake-up key |
 | `connectivity-native` | [Rust library](../rootfs/connectivity-native): stand-in the modem's network daemon is linked against |
 | Patched packages | [`rootfs/patches`](../rootfs/patches/README.md): camera, sound and frame rate fixes, passed in as `LOCAL_DEBS` |
 | Vendor, odm, module partitions | The phone's own stock partitions, mounted read-only. Not in the image and not in this repository |
@@ -214,9 +214,21 @@ A test touchscreen must use the real one's name and axes (0-35711 by 0-39743), o
 upright can be simulated while it lies face up with the accelerometer matrix `0,0,-1,1,0,0,0,-1,0`.
 Not checked: compass direction, the camera picture by eye, gyroscope (sensorfw has no setting for it).
 
+## Double tap to wake
+
+The setting writes 49 (on) or 48 (off) to `/sys/class/touchscreen/*/gesture`: the driver reads decimal numbers, its codes are 0x31 and
+0x30. With the screen off, the driver then reports a double tap as a gamepad button on the devices `double-tap` (inner) and
+`s-double-tap` (cover). `blanc-input wake` turns that into the wake-up key, which can switch the screen on but not off.
+
+The vendor's `sensors.moto.so` takes both devices exclusively, so nobody else sees the tap. `hals.conf` leaves that library out.
+It also served the capacitive proximity pads, case magnet and palm detection, which Ubuntu Touch does not use. Folding comes from
+`sensors.qsh.so` and is unaffected.
+
+Input device numbers change between starts. Find devices by name.
+
 ## Known faults
 
-**Rare start without sensors and camera** (1 of 17 starts on 2026-12-24/25). The sensor part of the audio DSP does not come up:
+**Rare start without sensors and camera** (1 of 20 starts on 2026-12-24/25). The sensor part of the audio DSP does not come up:
 `sscrpcd` repeats "No domains available", the camera driver waits forever for the DSP, and `MotFlip_LID` is missing. The rest works.
 Restarting the camera driver did not help; restarting the phone did. The cause is unknown. Ruled out:
 

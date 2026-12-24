@@ -1,4 +1,4 @@
-# See rootfs/pen in the port's repository. Off until a pen has been tried: it is not known yet whether
+# See rootfs/input in the port's repository. Off until a pen has been tried: it is not known yet whether
 # the touchscreen's pen mode makes fingers worse. Switch on: sudo touch /userdata/.blanc-pen, then reboot.
 [Unit]
 Description=Pass the pen on as touch
@@ -7,7 +7,7 @@ Requires=lxc-android-config.service
 ConditionPathExists=/userdata/.blanc-pen
 
 [Service]
-ExecStart=/usr/libexec/blanc/blanc-pen
+ExecStart=/usr/libexec/blanc/blanc-input pen
 Restart=on-failure
 RestartSec=2
 

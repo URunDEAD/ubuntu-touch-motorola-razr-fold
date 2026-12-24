@@ -1,9 +1,9 @@
 [package]
-name = "blanc-pen"
+name = "blanc-input"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "Makes the pen of the Motorola Razr Fold usable as a finger"
+description = "Passes on input of the Motorola Razr Fold that Ubuntu Touch does not understand: pen and double tap"
 
 [dependencies]
 libc = "0.2"

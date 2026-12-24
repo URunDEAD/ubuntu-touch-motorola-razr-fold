@@ -96,7 +96,7 @@ part named in the row was measured and the rest was not.
 | Proximity | partial (sensor delivers values; not tested in a call) |
 | Rotation | partial (upright, upside down and flat checked by simulating the sensor; not turned by hand yet. After a start lying flat, the picture stays sideways until the phone is lifted) |
 | Touchscreen | partial (the interface reacts to injected touches; no finger yet) |
-| Double touch to wake | todo |
+| Double touch to wake | partial (works with a simulated double tap; not tried with a finger, or while the phone sleeps). Off by default: Settings, Gestures |
 
 ### Sound
 
