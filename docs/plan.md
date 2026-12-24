@@ -18,7 +18,7 @@ Each needs its check to pass before the next one starts.
 
 | # | Step | Passes when | Writes to the phone |
 |---|---|---|---|
-| 0a | Verify the stock firmware package | It matches the installed build and signatures verify | no |
+| 0a | Hold verified stock images for the build that is installed | Digests equal the phone's `ro.boot.vbmeta.*` values | no |
 | 0b | Build the unmodified kernel commit | 0 CRC mismatches against all stock modules | no |
 | 0c | Add Halium commits and options | 0 mismatches, 0 missing symbols | no |
 | 1a | RAM-boot the stock kernel with a command-line marker | Android starts and shows the marker | no images; slot flags may change |
@@ -37,5 +37,5 @@ Each needs its check to pass before the next one starts.
 
 - `fastboot boot` probably takes the ramdisk from the flashed `init_boot`, not from the image sent. Hence the embedded initramfs.
 - Recovery likely shares `boot`'s kernel and `init_boot`'s ramdisk, so a bad pair could break recovery too.
-- Slot `b` is unbootable, so there is no automatic fallback.
+- There is no usable fallback slot.
 - Record `getvar all` before and after every RAM boot.
