@@ -62,7 +62,7 @@ Status: `todo`, `partial`, `works`, `n/a` (hardware absent), `blocked` (outside 
 | Online charging | todo |
 | Recovery image | todo |
 | Reset to factory defaults | todo |
-| SD card storage | todo |
+| SD card storage | n/a (no slot) |
 | RTC time | todo |
 | Shutdown / Reboot | todo |
 | Wireless external monitor | todo |
@@ -94,7 +94,7 @@ Status: `todo`, `partial`, `works`, `n/a` (hardware absent), `blocked` (outside 
 
 | Feature | Status |
 |---|---|
-| Earphones | todo |
+| Earphones | todo (USB-C digital or Bluetooth; no headphone jack) |
 | Loudspeaker | todo |
 | Microphone | todo |
 | Volume control | todo |
@@ -105,7 +105,7 @@ Status: `todo`, `partial`, `works`, `n/a` (hardware absent), `blocked` (outside 
 |---|---|
 | MTP access | todo |
 | ADB access | todo |
-| Wired external monitor | todo |
+| Wired external monitor | todo (DisplayPort over USB-C, connector `DP-1` present) |
 
 ## Part 2: Razr Fold features (second priority)
 
@@ -121,8 +121,9 @@ Evidence is what stock Android exposes on the phone. It shows the hardware is th
 | HDR | todo | HDR types reported by the display |
 | Pen: position and pressure | todo | stylus input device, 4096 pressure levels |
 | Pen: tilt | todo | stylus input device, -90 to 90 on both axes |
-| Pen: buttons | todo | three stylus buttons declared |
-| Pen on the cover display | todo | second stylus device present; to confirm |
+| Pen: hover | todo | Motorola's documentation |
+| Pen: button | todo | one button documented; the driver declares three codes |
+| Pen on the cover display | todo | second stylus device; Motorola documents pen support on both displays |
 | Touch strip or touchpad mode | todo | `moto_foldable_touchpad`; purpose to confirm |
 | All rear and front cameras | todo | 7 camera HAL devices, some may be logical |
 | Fingerprint reader | todo | `goodix_fod_mmi`; location to confirm |
@@ -135,8 +136,10 @@ Evidence is what stock Android exposes on the phone. It shows the hardware is th
 | Wi-Fi Direct, Aware and RTT | todo | feature flags |
 | Wireless charging | todo | Motorola wireless charging HAL |
 | Reverse wireless charging | todo | Motorola power-share HAL |
-| Fast wired charging | todo | to confirm |
+| Fast wired charging | todo | 80 W per Motorola |
 | Desktop mode on an external display | todo | Motorola mobile desktop package |
 | Barometer, compass, step counter | todo | sensors listed |
 | Lift, flip and chop gestures | todo | Motorola sensors listed |
+| Two-cell battery reporting | todo | `main_battery` and `flip_battery` |
+| AI key | todo | reported to be a plain key sending `KEY_SEARCH`; to confirm |
 | Phone case detection | todo | `phone_case_hall_sensor` |
