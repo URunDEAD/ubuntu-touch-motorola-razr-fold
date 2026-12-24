@@ -1,0 +1,6 @@
+# The modem gets the time from time_daemon. At start it also sets the system clock to the build date of
+# the Android image. Without the SYS_TIME capability it cannot; Ubuntu Touch's timekeeper does that.
+service time_daemon /vendor/bin/time_daemon
+    class main
+    user system
+    group system

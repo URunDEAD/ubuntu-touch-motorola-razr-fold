@@ -1,9 +1,11 @@
 //! Early boot helper for Ubuntu Touch on the Motorola Razr Fold.
 //!
 //! `storage` write-protects flash and mounts the Android partitions of the running slot read-only.
+//! `clock` gives Ubuntu Touch's timekeeper the time difference that Android saved.
 //! `usb` brings up a USB network and log console.
 //! `lp <super image> <a|b>` lists a slot's logical partitions; it changes nothing.
 
+mod clock;
 mod dm;
 mod lp;
 mod ramcopy;
@@ -35,9 +37,10 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let r = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["storage"] => storage::run(),
+        ["clock"] => clock::run(),
         ["usb"] => usb::run(),
         ["lp", image, slot @ ("a" | "b")] => list(image, slot),
-        _ => Err(io::Error::other("usage: blanc-boot storage | usb | lp <super image> <a|b>")),
+        _ => Err(io::Error::other("usage: blanc-boot storage | clock | usb | lp <super image> <a|b>")),
     };
     if let Err(e) = r {
         log(&format!("failed: {e}"));

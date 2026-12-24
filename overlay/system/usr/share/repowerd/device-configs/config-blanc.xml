@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Motorola Razr Fold, inner display. The curve of the stock system (dumpsys display):
+     light in lux, and the matching backlight values on a scale of 255. -->
+<resources>
+    <bool name="config_automatic_brightness_available">true</bool>
+    <integer name="config_screenBrightnessSettingMinimum">7</integer>
+    <integer name="config_screenBrightnessSettingDefault">97</integer>
+    <integer-array name="config_autoBrightnessLevels">
+        <item>2</item>
+        <item>4</item>
+        <item>10</item>
+        <item>20</item>
+        <item>40</item>
+        <item>100</item>
+        <item>325</item>
+        <item>1250</item>
+        <item>3500</item>
+        <item>5000</item>
+        <item>10000</item>
+        <item>20000</item>
+        <item>80000</item>
+        <item>100000</item>
+        <item>200000</item>
+    </integer-array>
+    <integer-array name="config_autoBrightnessLcdBacklightValues">
+        <item>7</item>
+        <item>22</item>
+        <item>27</item>
+        <item>44</item>
+        <item>73</item>
+        <item>82</item>
+        <item>86</item>
+        <item>92</item>
+        <item>119</item>
+        <item>171</item>
+        <item>185</item>
+        <item>217</item>
+        <item>236</item>
+        <item>242</item>
+        <item>252</item>
+        <item>255</item>
+    </integer-array>
+</resources>

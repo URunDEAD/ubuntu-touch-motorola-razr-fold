@@ -14,7 +14,10 @@ fastboot getvar all > "$LOG/before-$stamp.txt" 2>&1
 grep -q 'snapshot-update-status: none' "$LOG/before-$stamp.txt" || { echo "an update is pending, stopping" >&2; exit 1; }
 grep -qE 'slot-successful:_b: yes' "$LOG/before-$stamp.txt" && grep -q 'current-slot: b' "$LOG/before-$stamp.txt" || { echo "unexpected slot state, stopping" >&2; exit 1; }
 "$HERE/pfastboot" boot "$bootimg"
-for _ in $(seq 60); do I=$(ip -o link | awk -F': ' -v m="$MAC" 'index($0,m){print $2}'); [ -n "$I" ] && break; sleep 1; done
+iface() { ip -o link | awk -F': ' -v m="$MAC" 'index($0,m){print $2}'; }
+for _ in $(seq 60); do [ -n "$(iface)" ] && break; sleep 1; done
+# udev renames the new interface a moment after it appears.
+sleep 1; udevadm settle -t 10 || true; I=$(iface)
 [ -n "${I:-}" ] || { echo "no USB network" >&2; exit 1; }
 sudo -n nmcli dev set "$I" managed no 2>/dev/null || true
 sudo -n ip addr replace 172.16.42.2/24 dev "$I"; sudo -n ip link set "$I" up
