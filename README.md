@@ -91,13 +91,13 @@ A feature counts as working only after a recorded test on the phone.
 
 ## How it fits together
 
-```mermaid
-flowchart TB
-    A["<b>Ubuntu Touch 24.04</b><br>Lomiri, apps"] --> B["<b>Patched for a foldable</b><br>Mir, qtmir, sensors, sound, video"]
-    B --> C["<b>Small helpers in Rust</b><br>start, displays, pen, fingerprint key"]
-    C --> D["<b>Android 16 drivers, as shipped</b><br>in a Halium container"]
-    D --> E["<b>Linux 6.12.38</b><br>rebuilt, still loads the stock drivers"]
-```
+From top to bottom:
+
+1. **Ubuntu Touch 24.04** with its shell Lomiri and its apps
+2. **Patches for a foldable** in the display server, shell, sensors, sound and video
+3. **Small helpers in Rust** for the start, the displays, the pen and the fingerprint key
+4. **Android 16 drivers as shipped**, in a Halium container
+5. **Linux 6.12.38**, rebuilt so that it still loads the stock drivers
 
 The phone's own drivers stay untouched. What Ubuntu Touch did not know yet is how to live on two displays that take turns, and that is most of this repository.
 
