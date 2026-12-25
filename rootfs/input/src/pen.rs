@@ -1,7 +1,8 @@
 //! Makes the pen usable in Ubuntu Touch, whose display server knows no pens.
 //!
-//! The tip is passed on as a one-finger touchscreen called `blanc-pen`. Hovering, pressure, tilt and
-//! the side buttons have nowhere to go yet and are dropped. The touch driver itself ignores fingers
+//! The tip is passed on as a one-finger touchscreen called `blanc-pen`, which also has the pressure
+//! (`rootfs/panel-switch` hands it to the display server). Hovering, tilt and the side buttons have
+//! nowhere to go yet and are dropped. The touch driver itself ignores fingers
 //! and palm while the pen is near.
 //!
 //! The driver only looks for a pen in "pen mode", and leaves that mode whenever the screen goes off.
@@ -19,6 +20,7 @@ const SYN_DROPPED: u16 = 3;
 const BTN_TOUCH: u16 = 0x14a;
 const ABS_X: u16 = 0;
 const ABS_Y: u16 = 1;
+const ABS_PRESSURE: u16 = 0x18;
 const ABS_MT_SLOT: u16 = 0x2f;
 const ABS_MT_POSITION_X: u16 = 0x35;
 const ABS_MT_POSITION_Y: u16 = 0x36;
@@ -37,6 +39,7 @@ struct Tip {
     down: bool,
     x: i32,
     y: i32,
+    pressure: i32,
 }
 
 /// Turns pen events into touch events.
@@ -64,6 +67,7 @@ impl Converter {
             (EV_KEY, BTN_TOUCH, v) => self.now.down = v != 0,
             (EV_ABS, ABS_X, v) => self.now.x = v,
             (EV_ABS, ABS_Y, v) => self.now.y = v,
+            (EV_ABS, ABS_PRESSURE, v) => self.now.pressure = v,
             _ => {}
         }
         Vec::new()
@@ -87,6 +91,7 @@ impl Converter {
                 out.push((EV_ABS, axis, v));
             }
         }
+        out.push((EV_ABS, ABS_PRESSURE, if now.down { now.pressure } else { 0 }));
         out.push((EV_SYN, SYN_REPORT, 0));
         out
     }
@@ -102,16 +107,20 @@ fn axis(pen: &File, axis: u16) -> io::Result<libc::input_absinfo> {
 fn state(pen: &File) -> Tip {
     let mut keys = [0u8; KEY_BYTES];
     let read = ioctl(pen, EVIOCGKEY, &mut keys).and_then(|()| Ok((axis(pen, ABS_X)?.value, axis(pen, ABS_Y)?.value)));
+    let pressure = axis(pen, ABS_PRESSURE).map_or(0, |a| a.value);
     let down = keys[usize::from(BTN_TOUCH) / 8] >> (BTN_TOUCH % 8) & 1 == 1;
     // An unreadable pen is a lifted pen.
-    read.map(|(x, y)| Tip { down, x, y }).unwrap_or_default()
+    read.map(|(x, y)| Tip { down, x, y, pressure }).unwrap_or_default()
 }
 
 fn touchscreen(pen: &File) -> io::Result<File> {
     let (x, y) = (axis(pen, ABS_X)?.maximum, axis(pen, ABS_Y)?.maximum);
+    // Without this axis the maximum is 0, and the display server takes a fixed pressure.
+    let pressure = axis(pen, ABS_PRESSURE).map_or(0, |a| a.maximum);
     let axes = [
         (ABS_X, x),
         (ABS_Y, y),
+        (ABS_PRESSURE, pressure),
         (ABS_MT_SLOT, 0),
         (ABS_MT_POSITION_X, x),
         (ABS_MT_POSITION_Y, y),
@@ -172,7 +181,7 @@ mod tests {
     const REPORT: (u16, u16, i32) = (EV_SYN, SYN_REPORT, 0);
 
     fn feed(c: &mut Converter, events: &[(u16, u16, i32)]) -> Vec<(u16, u16, i32)> {
-        events.iter().flat_map(|&e| c.take(e, || Tip { down: false, x: 7, y: 7 })).collect()
+        events.iter().flat_map(|&e| c.take(e, || Tip { x: 7, y: 7, ..Tip::default() })).collect()
     }
 
     #[test]
@@ -196,7 +205,17 @@ mod tests {
         assert!(!moved.iter().any(|e| e.1 == ABS_MT_TRACKING_ID && e.0 == EV_ABS));
         assert_eq!(moved.iter().filter(|&&e| e == REPORT).count(), 1);
         let up = feed(&mut c, &[(EV_KEY, BTN_TOUCH, 0), REPORT]);
-        assert_eq!(up, [(EV_ABS, ABS_MT_SLOT, 0), (EV_ABS, ABS_MT_TRACKING_ID, -1), (EV_KEY, BTN_TOUCH, 0), REPORT]);
+        assert_eq!(up, [(EV_ABS, ABS_MT_SLOT, 0), (EV_ABS, ABS_MT_TRACKING_ID, -1), (EV_KEY, BTN_TOUCH, 0), (EV_ABS, ABS_PRESSURE, 0), REPORT]);
+    }
+
+    #[test]
+    fn pressure_goes_along_and_ends_with_the_stroke() {
+        let mut c = Converter::default();
+        assert!(feed(&mut c, &[(EV_ABS, ABS_PRESSURE, 3), REPORT]).is_empty(), "hovering");
+        let down = feed(&mut c, &[(EV_KEY, BTN_TOUCH, 1), (EV_ABS, ABS_PRESSURE, 900), REPORT]);
+        assert!(down.contains(&(EV_ABS, ABS_PRESSURE, 900)));
+        assert!(feed(&mut c, &[(EV_ABS, ABS_PRESSURE, 2000), REPORT]).contains(&(EV_ABS, ABS_PRESSURE, 2000)));
+        assert!(feed(&mut c, &[(EV_KEY, BTN_TOUCH, 0), REPORT]).contains(&(EV_ABS, ABS_PRESSURE, 0)));
     }
 
     #[test]

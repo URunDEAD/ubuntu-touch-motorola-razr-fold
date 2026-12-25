@@ -182,6 +182,10 @@ To allow a partition, list its name in `/usr/share/blanc/write-allow` in the ove
   its Android container shows a charging screen instead of starting services. `blanc-init` (`charge.rs`) stops before that: no storage is
   mounted, the screens are switched off, the light is red, or green at 100 %. The power key held for a second restarts into Ubuntu Touch, ten seconds without
   a charger switch the phone off. Checked with unit tests only. `blanc.charger blanc.failsafe` on the command line starts the same mode for a test.
+- **Pen pressure.** Mir asks for it through a function that only Ubuntu's old libinput had (`libinput_event_touch_get_pressure`), and else
+  takes 0.8. `panel-switch`, which is preloaded anyway, brings the function: for the touchscreen `blanc-pen` it reads the pressure from the
+  device, for fingers the value stays. The shell and the app's Qt plugin each divide by 1.28, which is evened out, so an app sees 0 to 1. A change of
+  pressure without any movement is seen only at the next movement. Test on the computer: `rootfs/panel-switch/tests/run`.
 - **Sleep and USB.** The charger and the USB controller keep the phone awake while a cable is attached.
 
 ## Touch needs a different program than expected

@@ -137,8 +137,8 @@ Evidence is what stock Android exposes on the phone. It shows the hardware is th
 | Hinge angle and postures | partial (the angle is available to apps as the sensor `hingesensor` and reads 180 degrees when flat; other angles not tried, no app uses it) | `Hinge Angle` sensor |
 | High and variable refresh rate | partial (both displays fixed at 120 Hz: an animation in an app draws 120 frames per second; an idle display draws only a few. The rate does not adapt; power use not measured) | 24, 30, 60, 90, 120 and 165 Hz modes listed |
 | HDR | todo | HDR types reported by the display |
-| Pen: position and pressure | partial (position works as a finger with a simulated pen; not tried with a real one, off until then: `sudo touch /userdata/.blanc-pen`. Pressure is dropped) | stylus input device, 4096 pressure levels |
-| Pen: tilt | todo | stylus input device, -90 to 90 on both axes |
+| Pen: position and pressure | partial (position works as a finger with a simulated pen; not tried with a real one, off until then: `sudo touch /userdata/.blanc-pen`. Pressure is passed on to apps that read touch pressure; checked on the computer with a simulated pen, not on the phone) | stylus input device, 4096 pressure levels |
+| Pen: tilt | todo (the display server's touch events have no field for it) | stylus input device, -90 to 90 on both axes |
 | Pen: hover | todo | Motorola's documentation |
 | Pen: button | todo | one button documented; the driver declares three codes |
 | Pen on the cover display | todo | second stylus device; Motorola documents pen support on both displays |

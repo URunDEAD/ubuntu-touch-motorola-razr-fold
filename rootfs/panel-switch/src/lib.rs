@@ -16,7 +16,11 @@
 //!
 //! Mir switches a display on when it is announced. So while the screen is off, the change waits until
 //! the screen is switched on; otherwise a folded phone in a pocket would light its cover display.
+//!
+//! It also tells Mir how hard the pen is pressed, see `pen.rs`.
 #![no_std]
+
+mod pen;
 
 use core::ffi::{c_char, c_int, c_ulong, c_void};
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU64, Ordering};

@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Builds this library for the computer and checks its pen part. usage: tests/run
+set -euo pipefail
+cd "$(dirname "$0")/.."; t=$(mktemp -d); trap 'rm -r "$t"' EXIT
+cargo build --release -q --target x86_64-unknown-linux-gnu
+gcc -shared -fPIC -DFAKE_LIBINPUT -o "$t/libinput.so.10" tests/pen.c
+gcc -fno-builtin -Wl,--export-dynamic -o "$t/pen" tests/pen.c -ldl
+# LD_PRELOAD takes no path with a space.
+cp target/x86_64-unknown-linux-gnu/release/libpanel_switch.so "$t/"
+LD_LIBRARY_PATH="$t" LD_PRELOAD="$t/libpanel_switch.so" "$t/pen"
