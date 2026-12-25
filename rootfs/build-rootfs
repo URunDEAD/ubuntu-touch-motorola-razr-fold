@@ -89,7 +89,7 @@ halium_tar="$work/dl/$(awk '$2 ~ /^halium/ {print $2}' "$top/rootfs/sources.txt"
 img="$out/ubuntu.img"
 rm -f "$img"
 export LOCAL_DEBS=${LOCAL_DEBS:-}
-export tree ov rootfs_tar halium_tar img ROOTFS_MIB work
+export top tree ov rootfs_tar halium_tar img ROOTFS_MIB work
 echo "unpacking and building $img"
 fakeroot bash -euo pipefail <<'ROOT'
 umask 022
@@ -98,6 +98,16 @@ tar --numeric-owner -xJf "$halium_tar" -C "$tree" --strip-components=1 system/va
 for d in "$work"/dl/*.deb ${LOCAL_DEBS:+"$LOCAL_DEBS"/*.deb}; do
     dpkg-deb --fsys-tarfile "$d" | tar --numeric-owner -xf - -C "$tree" --keep-directory-symlink --exclude=./usr/share/doc
 done
+patch -s -p1 --no-backup-if-mismatch -d "$tree" <"$top/rootfs/patches/camera-app-lenses.patch"
+# Android's camera service offers programs like ours only one out of a joined camera and its lenses. One changed instruction in
+# CameraProviderManager::filterLogicalCameraIdsLocked ("not a joined camera: next" becomes "next") offers all.
+svc="$ov/usr/share/halium-overlay/system/bin/minimediaservice"
+mkdir -p "${svc%/*}"
+debugfs -R "dump /system/bin/minimediaservice $svc" "$tree/var/lib/lxc/android/android-rootfs.img" 2>/dev/null
+sha256sum -c --quiet <<<"c65a60081b52471252542bdb602ebab7837027d364081a58f85d1a0b7cd2f507  $svc"
+printf '\xf6\xff\xff\x17' | dd of="$svc" bs=1 seek=$((0x148b7c)) conv=notrunc status=none
+sha256sum -c --quiet <<<"c05157906d6423827fbf8dedbccd589b616d2a9045d582e76c565129b44ca956  $svc"
+chmod 755 "${svc%/*}" "$svc"
 chown -R 0:0 "$ov"
 cp -a --remove-destination "$ov/." "$tree/"
 # At boot, systemd moves a clock that is far behind forward to the date of this file.

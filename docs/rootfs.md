@@ -240,8 +240,14 @@ The inner panel is mounted sideways: its left edge is the phone's top. Android h
 - The motion sensors must match the panel: `sensord.conf.d/40-blanc.conf` turns accelerometer and magnetometer.
 - The camera driver gives a generic Android only two cameras. `ro.vendor.qti.va_aosp.support=1` (in `avf_qcvm_manager.rc`), which stock Android
   sets too, brings back all seven devices: the joined rear camera (0.5x to 10x), its three lenses, and both front cameras.
+- Android's camera service then still offers programs that use the old camera interface, as Ubuntu Touch does, only one out of each
+  joined camera and its lenses. `build-rootfs` changes one instruction in `minimediaservice` (it checks the file before and after), and all seven are
+  offered. Zoom below 1x does not exist in that interface, so the ultrawide is only reachable as camera 3.
+- The camera app knows "front" and "back" only. `rootfs/patches/camera-app-lenses.patch` adds a button above the one that flips the
+  camera: 1x and 0.5x at the back, 1 and 2 at the front. The telephoto needs none, camera 0 uses it when it zooms in.
 - The cameras report their angle from the upright position. `avf_qcvm_manager.rc` sets `aal.camera.orientations.*`, which turns the
   viewfinder, photos and videos. Checked on photos: 90 (rear) and 270 (front) degrees when upright, as the sensors require.
+  Cameras 3 to 5 have the same setting now, which was not checked on photos.
 - `blanc.yaml`: upright is "inverted portrait", and an app's "portrait" is mapped to it.
 
 A test touchscreen must use the real one's name and axes (0-35711 by 0-39743), or it does not show such an error. Holding the phone

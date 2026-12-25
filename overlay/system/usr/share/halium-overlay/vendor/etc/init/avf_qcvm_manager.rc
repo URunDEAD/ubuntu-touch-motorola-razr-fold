@@ -8,6 +8,10 @@ on init
     setprop aal.camera.orientations.0 0
     setprop aal.camera.orientations.1 0
     setprop aal.camera.orientations.2 0
+    setprop aal.camera.orientations.3 0
+    setprop aal.camera.orientations.4 0
+    setprop aal.camera.orientations.5 0
+    setprop aal.camera.orientations.6 0
 
     # The camera driver shows a generic Android only two cameras. This is how Motorola's own Android names
     # itself, and it gets all five lenses, the rear ones also joined into one camera that zooms across them.

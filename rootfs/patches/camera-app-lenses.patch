@@ -1,0 +1,79 @@
+Base: camera.ubports 4.2.1 (preinstalled click package)
+A button for the lenses that look in the same direction. The app itself only knows "front" and "back".
+
+diff -ru a/usr/share/click/preinstalled/camera.ubports/4.2.1/qml/Viewfinder/ViewFinderOverlay.qml b/usr/share/click/preinstalled/camera.ubports/4.2.1/qml/Viewfinder/ViewFinderOverlay.qml
+--- a/usr/share/click/preinstalled/camera.ubports/4.2.1/qml/Viewfinder/ViewFinderOverlay.qml
++++ b/usr/share/click/preinstalled/camera.ubports/4.2.1/qml/Viewfinder/ViewFinderOverlay.qml
+@@ -1066,6 +1066,12 @@
+             viewFinderGrab.scheduleUpdate();
+         }
+ 
++        function switchLens() {
++            var at = camera.lenses.indexOf(camera.deviceId);
++            camera.nextLens = camera.lenses[(Math.max(at, 0) + 1) % camera.lenses.length];
++            switchCamera();
++        }
++
+         function completeSwitch() {
+             viewFinderSwitcherAnimation.restart();
+             camera.switchInProgress = false;
+@@ -1195,6 +1201,24 @@
+             onClicked: controls.switchCamera()
+         }
+ 
++        CircleButton {
++            id: lensButton
++            objectName: "lensButton"
++
++            anchors {
++                horizontalCenter: swapButton.horizontalCenter
++                bottom: swapButton.top
++                bottomMargin: units.gu(2)
++            }
++
++            automaticOrientation: false
++            customRotation: main.staticRotationAngle
++            visible: camera.lenses.length > 1
++            enabled: swapButton.enabled
++            label: camera.lensName
++            onClicked: controls.switchLens()
++        }
++
+ 
+         PinchArea {
+             id: zoomPinchArea
+diff -ru a/usr/share/click/preinstalled/camera.ubports/4.2.1/qml/Viewfinder/ViewFinderView.qml b/usr/share/click/preinstalled/camera.ubports/4.2.1/qml/Viewfinder/ViewFinderView.qml
+--- a/usr/share/click/preinstalled/camera.ubports/4.2.1/qml/Viewfinder/ViewFinderView.qml
++++ b/usr/share/click/preinstalled/camera.ubports/4.2.1/qml/Viewfinder/ViewFinderView.qml
+@@ -122,6 +122,17 @@
+         property alias currentZoom: camera.digitalZoom
+         property alias maximumZoom: camera.maximumDigitalZoom
+         property bool switchInProgress: false
++
++        // The lenses of this phone, by camera number. Left out: 2 and 4, which repeat camera 0, and
++        // 5, the telephoto, which camera 0 uses by itself when it zooms in.
++        readonly property var lensNames: ({ "0": "1x", "3": "0.5x", "1": "1", "6": "2" })
++        // Those that look in the same direction as the current one
++        readonly property var lenses: QtMultimedia.availableCameras.filter(function(c) {
++            return c.position === camera.position && lensNames[c.deviceId] !== undefined;
++        }).map(function(c) { return c.deviceId; })
++        readonly property string lensName: lensNames[deviceId] || lensNames[lenses[0]] || ""
++        // Set while a switch to another lens is under way, empty for one between front and back
++        property string nextLens: ""
+         property bool photoCaptureInProgress: false
+         property bool timedCaptureInProgress: false
+ 
+@@ -218,7 +229,12 @@
+                     viewFinder.width = 1;
+                     viewFinder.height = 1;
+                     camera.cameraState = Camera.LoadedState;
+-                    camera.position = (camera.position === Camera.FrontFace) ? Camera.BackFace : Camera.FrontFace;
++                    if (camera.nextLens !== "") {
++                        camera.deviceId = camera.nextLens;
++                        camera.nextLens = "";
++                    } else {
++                        camera.position = (camera.position === Camera.FrontFace) ? Camera.BackFace : Camera.FrontFace;
++                    }
+                     decideCameraState();
+                     viewFinderSwitcherRotation.angle = 180;
+                 }
