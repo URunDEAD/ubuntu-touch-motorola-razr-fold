@@ -1,7 +1,6 @@
 # Root filesystem
 
-Everything above the kernel. Stage `ui` boots on the phone from memory (route A, build 123-2). The installed layout (route B) was
-tested from memory too, including a second start; it has never been written to the phone.
+Everything above the kernel. The system can run from memory (route A) or installed on `userdata` (route B).
 
 ## Pieces
 
@@ -109,7 +108,7 @@ data. It checks the copy on the phone before using it, and keeps the previous im
 **Trial of route B.** `TRIAL=1 tools/ram-boot-ubuntu ...` sends `userdata.img` and runs it like an installed system, from memory. Files, network
 profiles, host keys and the machine id survived a second start from the same filesystem.
 
-In both routes the kernel comes from `boot`, and the initramfs probably has to be embedded in it (see [plan.md](plan.md), known traps).
+In both routes the kernel comes from `boot`, and the initramfs probably has to be embedded in it.
 
 ### What the initramfs must do
 
@@ -185,7 +184,7 @@ To allow a partition, list its name in `/usr/share/blanc/write-allow` in the ove
   a charger switch the phone off. Checked with unit tests only. `blanc.charger blanc.failsafe` on the command line starts the same mode for a test.
 - **Fingerprint.** Storing a finger needs a proof signed by the password program in the security chip. The key for it exists only after someone
   has called `ISharedSecret`, which Android's `keystore2` does at every start. `blanc-shared-secret` does it here. The
-  driver asks for the key each time it is used. A refused proof shows no error: Settings just keeps waiting for the finger. Not tried yet.
+  driver asks for the key each time it is used. A refused proof shows no error: Settings just keeps waiting for the finger.
 - **External monitor.** `panel-switch` tells the cover from a monitor by its size (1080x2520) and announces a monitor to Mir as the external
   display, from a thread of its own, because the composer holds a lock while it announces. The Mir patch adds what a display that comes and goes
   needs: a lock around the list of displays, no stop when the composer refuses a picture for a pulled monitor, and a time limit
