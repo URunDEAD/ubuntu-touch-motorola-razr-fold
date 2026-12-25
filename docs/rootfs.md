@@ -177,6 +177,11 @@ To allow a partition, list its name in `/usr/share/blanc/write-allow` in the ove
   the image's build date at start, so it runs without `CAP_SYS_TIME`.
 - **Brightness.** repowerd takes the first backlight it finds, which is the cover display's. Its unit sees only the inner one.
 - **Order.** The location service looks for the GPS driver only once, so it starts after it.
+- **Charging while switched off.** The bootloader starts the system when a cable is plugged into a phone that is off, with
+  `androidboot.mode = "charger"` in `/proc/bootconfig`. UBports' generator looks for that on the kernel command line only, so the system would start while
+  its Android container shows a charging screen instead of starting services. `blanc-init` (`charge.rs`) stops before that: no storage is
+  mounted, the screens are switched off, the light is red, or green at 100 %. The power key held for a second restarts into Ubuntu Touch, ten seconds without
+  a charger switch the phone off. Checked with unit tests only. `blanc.charger blanc.failsafe` on the command line starts the same mode for a test.
 - **Sleep and USB.** The charger and the USB controller keep the phone awake while a cable is attached.
 
 ## Touch needs a different program than expected

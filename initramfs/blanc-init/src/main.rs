@@ -3,10 +3,12 @@
 //! It mounts pseudo filesystems, marks every disk read-only, loads the modules that the stock
 //! recovery loads, and offers a root shell over USB (network and serial).
 //! With `blanc.ram=`, `blanc.trial=` or `blanc.disk=` and `storage|container|ui` on the command line it
-//! then starts Ubuntu Touch, see boot.rs. Only `blanc.disk=` mounts storage.
+//! then starts Ubuntu Touch, see boot.rs. Only `blanc.disk=` mounts storage. A phone that was off when the
+//! charger was plugged in only charges, see charge.rs.
 //! Unless /tmp/keep exists, it restarts into the bootloader after ten minutes, so a hung test frees itself.
 
 mod boot;
+mod charge;
 mod modules;
 mod reset;
 
@@ -205,6 +207,10 @@ fn main() {
     log("shell ready on 172.16.42.1:23");
     let cmdline = fs::read_to_string("/proc/cmdline").unwrap_or_default();
     if let Some((mode, stage)) = boot::requested(&cmdline) {
+        let bootconfig = fs::read_to_string("/proc/bootconfig").unwrap_or_default();
+        if mode == boot::Mode::Installed && charge::requested(&bootconfig, &cmdline) {
+            charge::run(cmdline.split_whitespace().any(|w| w == "blanc.failsafe"));
+        }
         boot::start(mode, stage);
     }
     loop {

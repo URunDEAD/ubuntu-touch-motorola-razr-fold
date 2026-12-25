@@ -65,7 +65,7 @@ part named in the row was measured and the rest was not.
 | AppArmor patches | todo |
 | Anbox patches | n/a (deprecated) |
 | Battery percentage | works |
-| Offline charging | todo |
+| Offline charging | partial (built, never run: charges with dark screens and a red or green light; only used once `boot` holds this port. Until then the phone's stock Android start handles it) |
 | Online charging | partial (charger and level are reported; charging was not timed) |
 | Wireless charging | todo |
 | Recovery image | todo |
@@ -80,11 +80,11 @@ part named in the row was measured and the rest was not.
 
 | Feature | Status |
 |---|---|
-| Bluetooth | partial (finds devices; pairing and sound not tested) |
+| Bluetooth | partial (paired with another phone, which plays its music through this one; headphones and other accessories not tested) |
 | Flight mode | works (Wi-Fi, Bluetooth and both modems go off and come back) |
 | Hotspot | partial (starts and has an address; no device has joined) |
 | NFC | partial (service and chip run; no tag tested) |
-| WiFi | partial (finds networks; never connected) |
+| WiFi | works (connected, internet reachable; speed and range not measured) |
 
 ### Sensors
 
@@ -95,7 +95,7 @@ part named in the row was measured and the rest was not.
 | GPS | works (position after about 10 s, accurate to 4 m; satellite data was fresh, a cold start is untested) |
 | Proximity | partial (sensor delivers values; not tested in a call) |
 | Rotation | partial (upright, upside down and flat checked by simulating the sensor; not turned by hand yet. After a start lying flat, the picture stays sideways until the phone is lifted) |
-| Touchscreen | partial (the interface reacts to injected touches; no finger yet) |
+| Touchscreen | works on the inner display (setup and apps used by hand); cover display only with injected touches |
 | Double touch to wake | partial (works with a simulated double tap; not tried with a finger, or while the phone sleeps). Off by default: Settings, Gestures |
 
 ### Sound
@@ -157,6 +157,6 @@ Evidence is what stock Android exposes on the phone. It shows the hardware is th
 | Desktop mode on an external display | todo | Motorola mobile desktop package |
 | Barometer, compass, step counter | partial (barometer and compass deliver values; the step counter is available, no steps counted yet) | sensors listed |
 | Lift, flip and chop gestures | todo | Motorola sensors listed |
-| Two-cell battery reporting | todo | `main_battery` and `flip_battery` |
+| Two-cell battery reporting | works (the driver reports each cell, the battery indicator shows the joined level; no app shows the cells) | `main_battery` and `flip_battery` |
 | AI key | partial (opens the app drawer with its search field, or switches the screen on; checked with injected key presses) | a plain key sending `KEY_SEARCH` |
 | Phone case detection | todo | `phone_case_hall_sensor` |
