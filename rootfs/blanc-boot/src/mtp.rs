@@ -4,17 +4,13 @@
 //! which talks USB from user space, and adds it to the running gadget. The folders are only offered
 //! while the screen is unlocked. If the responder ends, the gadget goes back to network and log console.
 
-use crate::{log, os, usb};
-use std::ffi::CString;
-use std::fs;
+use crate::{PHABLET, ffs, log, usb};
 use std::io::{self, BufRead, BufReader};
-use std::os::unix::{fs::symlink, process::CommandExt};
-use std::path::Path;
+use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::Duration;
 
-const PHABLET: u32 = 32011;
 /// As in `/etc/umtprd/umtprd.conf`.
 const DEV: &str = "/dev/ffs-mtp";
 const STORAGE: &str = "Razr Fold";
@@ -25,35 +21,6 @@ fn as_phablet(program: &str) -> Command {
     let mut c = Command::new(program);
     c.uid(PHABLET).gid(PHABLET).current_dir("/").env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path=/run/user/{PHABLET}/bus"));
     c
-}
-
-fn mount() -> io::Result<()> {
-    fs::create_dir_all(DEV)?;
-    if Path::new(DEV).join("ep0").exists() {
-        return Ok(());
-    }
-    let c = |s: &str| CString::new(s).expect("no zero byte");
-    // no_disconnect: a responder that ends must not take the USB network with it.
-    let options = c(&format!("uid={PHABLET},gid={PHABLET},no_disconnect=1"));
-    // SAFETY: all strings outlive the call.
-    os(unsafe { libc::mount(c("mtp").as_ptr(), c(DEV).as_ptr(), c("functionfs").as_ptr(), 0, options.as_ptr().cast()) })
-}
-
-/// Adds the function to the gadget or removes it. The computer sees the phone reconnect.
-fn attach(on: bool) -> io::Result<()> {
-    let link = format!("{}/configs/c.1/ffs.mtp", usb::GADGET);
-    if Path::new(&link).exists() == on {
-        return Ok(());
-    }
-    let port = format!("{}/UDC", usb::GADGET);
-    let _ = fs::write(&port, "\n");
-    let changed = if on { symlink(format!("{}/functions/ffs.mtp", usb::GADGET), &link) } else { fs::remove_file(&link) };
-    let bound = fs::write(&port, usb::UDC);
-    if on && bound.is_err() {
-        fs::remove_file(&link)?;
-        fs::write(&port, usb::UDC)?;
-    }
-    changed.and(bound)
 }
 
 /// What a line of `gdbus monitor` says about the lock screen: locked, unlocked, "ask", or nothing.
@@ -122,26 +89,25 @@ fn serve(responder: &mut Child) -> io::Result<()> {
     if !usb::wait_for(&format!("{DEV}/ep1"), 10) {
         return Err(io::Error::other("the responder did not describe its USB function"));
     }
-    attach(true)?;
+    ffs::attach("mtp", true)?;
     log("MTP: added to the USB port");
     thread::spawn(follow_lock_screen);
     Err(io::Error::other(format!("the responder ended: {}", responder.wait()?)))
 }
 
 pub fn run() -> io::Result<()> {
-    fs::create_dir_all(format!("{}/functions/ffs.mtp", usb::GADGET))?;
-    mount()?;
+    ffs::mount("mtp", DEV, PHABLET)?;
     let mut responder = as_phablet("/usr/bin/umtprd").stdout(Stdio::null()).spawn()?;
     let r = serve(&mut responder);
     let _ = responder.kill();
     let _ = responder.wait();
-    attach(false)?;
+    ffs::attach("mtp", false)?;
     r
 }
 
 /// For the end of the service, however it ended.
 pub fn stop() -> io::Result<()> {
-    attach(false)
+    ffs::attach("mtp", false)
 }
 
 #[cfg(test)]

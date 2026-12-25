@@ -54,13 +54,19 @@ The image starts only as much as `STAGE` allows. A held stage can be released ov
 - No password is set or published. Ubuntu Touch ships `phablet` with an *empty* password and a rescue SSH service that accepts it.
   Both SSH services here refuse passwords. The empty password still works for `sudo` and on the phone itself until the setup wizard sets one.
 - A USB serial port (`/dev/ttyACM*` on the computer) prints the journal. It takes no input. Treat captured logs as private.
-- adb is not started.
+- **ADB** is off. `sudo touch /userdata/.blanc-adb` and a restart add Ubuntu Touch's own `adbd` to the port (built, **not yet tested on the phone**).
+  The Android container mounts its unused ADB function at the same path, so `blanc-boot adb-mount` gives `adbd` a directory of its own.
 - **File transfer (MTP)** runs next to the network. Ubuntu Touch's `mtp-server` needs a kernel function that this kernel lacks, so
   `blanc-mtp.service` runs [uMTP-Responder](https://github.com/viveris/uMTP-Responder) and adds it to the port. The computer sees the home folder
   without hidden files, and only while the screen is unlocked. If the responder ends, the network stays and the service adds it again.
+  It needs [our patch](../rootfs/patches/umtp-responder-locked-storage.patch): the original only hides a locked folder from the list and still hands out
+  its files on request, and it crashes when the phone is unlocked while no computer has a session open. The patched one is **not yet tested on the phone**.
+- The kernel refuses the whole USB port when one of these functions is not ready. `blanc-boot` then starts it again with the network alone.
 - Tethering and Settings' USB options need `usb-moded` and do not work yet.
 
 ## How the image reaches the phone
+
+`tools/make-boot` builds a file for the `boot` partition, for a start without a computer. It has **not** been written to a phone.
 
 **Route A, memory only (works: `tools/ram-boot-ubuntu`).** The initramfs opens the USB network, receives `ubuntu.img` into a tmpfs (about 3.3 GiB of real data,
 the file is sparse), and uses a second tmpfs as `/userdata`. Nothing on flash is written, and a power cycle returns to Android.

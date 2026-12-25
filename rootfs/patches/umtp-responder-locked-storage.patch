@@ -1,0 +1,136 @@
+Base: github.com/viveris/uMTP-Responder, tag umtprd-1.3.10 (Ubuntu's umtp-responder 1.3.10-1build1)
+A storage that is not mounted was only missing from the list; its files could still be read by asking for them.
+Now nothing is handed out while no storage is mounted. Also fixes a crash when a storage is mounted while
+no computer has a session open, and a lock that was kept after a request for an unknown storage.
+
+diff --git a/src/msgqueue.c b/src/msgqueue.c
+index ca10c29..7fa9555 100644
+--- a/src/msgqueue.c
++++ b/src/msgqueue.c
+@@ -97,7 +97,8 @@ void* msgqueue_thread( void* arg )
+ 				{
+ 					pthread_mutex_lock( &ctx->inotify_mutex );
+ 
+-					if( ctx->storages[store_index].flags & UMTP_STORAGE_NOTMOUNTED )
++					// Without an open session there is no database. Opening one adds the mounted storages.
++					if( ctx->fs_db && (ctx->storages[store_index].flags & UMTP_STORAGE_NOTMOUNTED) )
+ 					{
+ 						alloc_root_entry(ctx->fs_db, ctx->storages[store_index].storage_id);
+ 					}
+@@ -105,7 +106,8 @@ void* msgqueue_thread( void* arg )
+ 					ctx->storages[store_index].flags &= ~UMTP_STORAGE_NOTMOUNTED;
+ 
+ 					handle[0] = ctx->storages[store_index].storage_id;
+-					mtp_push_event( ctx, MTP_EVENT_STORE_ADDED, 1, (uint32_t *)&handle );
++					if( ctx->fs_db )
++						mtp_push_event( ctx, MTP_EVENT_STORE_ADDED, 1, (uint32_t *)&handle );
+ 
+ 					pthread_mutex_unlock( &ctx->inotify_mutex );
+ 				}
+@@ -123,7 +125,7 @@ void* msgqueue_thread( void* arg )
+ 					pthread_mutex_lock( &ctx->inotify_mutex );
+ 
+ 					entry = NULL;
+-					do
++					while( ctx->fs_db )
+ 					{
+ 						entry = get_entry_by_storageid( ctx->fs_db, ctx->storages[store_index].storage_id, entry );
+ 						if(entry)
+@@ -136,12 +138,15 @@ void* msgqueue_thread( void* arg )
+ 							}
+ 							entry = entry->next;
+ 						}
+-					}while(entry);
++						if(!entry)
++							break;
++					}
+ 
+ 					ctx->storages[store_index].flags |= UMTP_STORAGE_NOTMOUNTED;
+ 
+ 					handle[0] = ctx->storages[store_index].storage_id;
+-					mtp_push_event( ctx, MTP_EVENT_STORE_REMOVED, 1, (uint32_t *)&handle );
++					if( ctx->fs_db )
++						mtp_push_event( ctx, MTP_EVENT_STORE_REMOVED, 1, (uint32_t *)&handle );
+ 
+ 					pthread_mutex_unlock( &ctx->inotify_mutex );
+ 				}
+diff --git a/src/mtp.c b/src/mtp.c
+index 7d7f25c..fa7b00f 100644
+--- a/src/mtp.c
++++ b/src/mtp.c
+@@ -444,6 +444,51 @@ int check_handle_access( mtp_ctx * ctx, fs_entry * entry, uint32_t handle, int w
+ 	return 0;
+ }
+ 
++// With no storage mounted, only requests that do not reach any file are answered.
++// A file whose copy was accepted before may still arrive.
++static int is_refused(mtp_ctx * ctx, uint16_t code)
++{
++	int i;
++
++	for( i = 0; i < MAX_STORAGE_NB; i++ )
++	{
++		if( ctx->storages[i].root_path && !(ctx->storages[i].flags & UMTP_STORAGE_NOTMOUNTED) )
++			return 0;
++	}
++
++	switch( code )
++	{
++		case MTP_OPERATION_GET_DEVICE_INFO:
++		case MTP_OPERATION_OPEN_SESSION:
++		case MTP_OPERATION_CLOSE_SESSION:
++		case MTP_OPERATION_GET_STORAGE_IDS:
++		case MTP_OPERATION_GET_DEVICE_PROP_DESC:
++		case MTP_OPERATION_GET_DEVICE_PROP_VALUE:
++		case MTP_OPERATION_GET_OBJECT_PROPS_SUPPORTED:
++		case MTP_OPERATION_GET_OBJECT_PROP_DESC:
++		case MTP_OPERATION_SEND_OBJECT:
++			return 0;
++		default:
++			return 1;
++	}
++}
++
++static uint32_t refuse(MTP_PACKET_HEADER * mtp_packet_hdr)
++{
++	switch( mtp_packet_hdr->code )
++	{
++		case MTP_OPERATION_SEND_OBJECT_INFO:
++		case MTP_OPERATION_SET_OBJECT_PROP_VALUE:
++		case MTP_OPERATION_SEND_PARTIAL_OBJECT:
++			// The computer sends data next and expects the answer after it.
++			if( mtp_packet_hdr->operation != MTP_CONTAINER_TYPE_DATA )
++				return MTP_RESPONSE_NO_RESPONSE;
++		break;
++	}
++
++	return MTP_RESPONSE_STORE_NOT_AVAILABLE;
++}
++
+ int process_in_packet(mtp_ctx * ctx,MTP_PACKET_HEADER * mtp_packet_hdr, int rawsize)
+ {
+ 	uint32_t params[5];
+@@ -461,7 +506,9 @@ int process_in_packet(mtp_ctx * ctx,MTP_PACKET_HEADER * mtp_packet_hdr, int raws
+ 
+ 	size = rawsize;
+ 
+-	switch( mtp_packet_hdr->code )
++	if( is_refused(ctx, mtp_packet_hdr->code) )
++		response_code = refuse(mtp_packet_hdr);
++	else switch( mtp_packet_hdr->code )
+ 	{
+ 		case MTP_OPERATION_OPEN_SESSION:
+ 			response_code = mtp_op_OpenSession(ctx,mtp_packet_hdr,&size,(uint32_t*)&params,&params_size);
+diff --git a/src/mtp_operations/mtp_op_getobjecthandles.c b/src/mtp_operations/mtp_op_getobjecthandles.c
+index cc0fcb6..6776da0 100644
+--- a/src/mtp_operations/mtp_op_getobjecthandles.c
++++ b/src/mtp_operations/mtp_op_getobjecthandles.c
+@@ -69,6 +69,8 @@ uint32_t mtp_op_GetObjectHandles(mtp_ctx * ctx,MTP_PACKET_HEADER * mtp_packet_hd
+ 	{
+ 		PRINT_WARN("MTP_OPERATION_GET_OBJECT_HANDLES : INVALID STORAGE ID!");
+ 
++		pthread_mutex_unlock( &ctx->inotify_mutex );
++
+ 		return MTP_RESPONSE_INVALID_STORAGE_ID;
+ 	}
+ 

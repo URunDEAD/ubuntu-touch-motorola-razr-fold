@@ -4,10 +4,13 @@
 //! `clock` gives Ubuntu Touch's timekeeper the time difference that Android saved.
 //! `sensors` repairs a start in which the sensor DSP did not come up.
 //! `usb` brings up a USB network and log console. `mtp` adds file transfer to it, `mtp-stop` removes it.
+//! `adb-mount`, `adb` and `adb-stop` do the same around Ubuntu Touch's own adbd.
 //! `lp <super image> <a|b>` lists a slot's logical partitions; it changes nothing.
 
+mod adb;
 mod clock;
 mod dm;
+mod ffs;
 mod lp;
 mod mtp;
 mod ramcopy;
@@ -17,6 +20,9 @@ mod usb;
 
 use std::fs::File;
 use std::io::{self, Write};
+
+/// Ubuntu Touch's user.
+const PHABLET: u32 = 32011;
 
 fn log(msg: &str) {
     eprintln!("{msg}");
@@ -43,10 +49,13 @@ fn main() {
         ["clock"] => clock::run(),
         ["sensors"] => sensors::run(),
         ["usb"] => usb::run(),
+        ["adb-mount"] => adb::mount(),
+        ["adb"] => adb::start(),
+        ["adb-stop"] => adb::stop(),
         ["mtp"] => mtp::run(),
         ["mtp-stop"] => mtp::stop(),
         ["lp", image, slot @ ("a" | "b")] => list(image, slot),
-        _ => Err(io::Error::other("usage: blanc-boot storage | clock | sensors | usb | mtp | mtp-stop | lp <super image> <a|b>")),
+        _ => Err(io::Error::other("usage: blanc-boot storage | clock | sensors | usb | mtp | mtp-stop | adb-mount | adb | adb-stop | lp <super image> <a|b>")),
     };
     if let Err(e) = r {
         log(&format!("failed: {e}"));

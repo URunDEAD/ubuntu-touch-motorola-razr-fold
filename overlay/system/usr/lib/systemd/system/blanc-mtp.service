@@ -4,6 +4,7 @@ Description=File transfer over USB (MTP)
 Requires=blanc-usb.service
 After=blanc-usb.service lightdm.service
 ConditionPathExists=!/userdata/.blanc-usb-moded
+ConditionPathExists=/usr/bin/umtprd
 
 [Service]
 ExecStart=/usr/libexec/blanc/blanc-boot mtp

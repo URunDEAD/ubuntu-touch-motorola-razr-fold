@@ -1,0 +1,18 @@
+# See rootfs/blanc-boot/src/adb.rs in the port's repository. Off until the file below exists, as on
+# other Ubuntu Touch phones, where ADB belongs to the developer mode.
+[Unit]
+Description=ADB over USB
+ConditionPathExists=/userdata/.blanc-adb
+ConditionPathExists=!/userdata/.blanc-usb-moded
+Requires=blanc-usb.service
+BindsTo=adbd.service
+After=blanc-usb.service blanc-mtp.service adbd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/blanc/blanc-boot adb
+ExecStop=/usr/libexec/blanc/blanc-boot adb-stop
+
+[Install]
+WantedBy=multi-user.target

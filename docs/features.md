@@ -74,7 +74,7 @@ part named in the row was measured and the rest was not.
 | RTC time | works (first offset taken from Android) |
 | Shutdown / Reboot | partial (restart works; shutdown not tested) |
 | Wireless external monitor | todo |
-| Waydroid | todo |
+| Waydroid | todo (kernel and Waydroid 1.6.3 are ready; Waydroid's servers have no Android 16 vendor image, [another port](https://github.com/alpha-liu-01/giuliac-ut) builds 64-bit ones) |
 
 ### Network
 
@@ -112,8 +112,8 @@ part named in the row was measured and the rest was not.
 
 | Feature | Status |
 |---|---|
-| MTP access | works (200 MB copied both ways without a difference, about 20 MB/s; the folders disappear while the screen is locked) |
-| ADB access | todo (same reason) |
+| MTP access | works (200 MB copied both ways without a difference, about 20 MB/s). Fix for file access while locked: built, to be tested |
+| ADB access | built, to be tested |
 | Wired external monitor | todo (DisplayPort over USB-C, connector `DP-1` present) |
 
 ### Not on the list, but tested
