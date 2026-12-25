@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Collects what the phone logged about fingerprint, monitor and pen, for the time right after trying them.
+# usage: phone-logs <directory>      The files hold private data: keep them out of this repository.
+#   PASSWORD=...   the phone's password
+# Needs the installed system running, connected by USB. Changes nothing on the phone but the time of its logs.
+set -euo pipefail
+out="$1/$(date +%Y%m%d-%H%M%S)"; mkdir -p "$out"
+phone() { ssh -q -p 8022 -o ConnectTimeout=8 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null phablet@10.15.19.82 "$@"; }
+phone true || { echo "phone not reachable: connect it straight to this computer" >&2; exit 1; }
+sections=$(cat <<'PHONE'
+s() { printf "\n===== %s\n" "$1"; }
+a() { lxc-attach -n android -- /system/bin/"$@"; }
+s version; sha256sum /userdata/ubuntu.img; uptime
+s services; systemctl --no-pager status blanc-shared-secret biometryd blanc-pen blanc-usb aethercast; systemctl --failed
+s "shared secret"; journalctl -b --no-pager -u blanc-shared-secret
+s biometryd; journalctl -b --no-pager -u biometryd
+s "fingerprint driver"; a getprop vendor.hw.fingerprint.status; ls -lan /android/data/vendor_de/0/fpdata
+s pen; journalctl -b --no-pager -u blanc-pen; cat /sys/class/touchscreen/*/stylus_mode; grep -A4 -E "goodix_stylus|blanc-pen" /proc/bus/input/devices
+s "usb and monitor"; grep -rH . /sys/class/typec/*/data_role /sys/class/typec/*/*/svid /sys/class/typec/*/*/active
+cat /sys/bus/platform/devices/a600000.ssusb/mode; grep -H . /sys/class/drm/card0-*/status /sys/class/drm/card0-DP-*/modes
+s "display server"; grep -rhE "hotplug|display|repeat_picture|prepare:|set:" /var/log/lightdm | tail -200
+s "shell"; journalctl -b --no-pager | grep -E "creen.*(added|removed)|hotplug|usage mode" | tail -100
+s crashes; ls -la /var/crash
+PHONE
+)
+root() { echo "${PASSWORD:-}" | phone "sudo -S -p '' sh -c '$1' 2>&1" || true; }
+root "$sections" > "$out/summary.txt"
+root 'dmesg' > "$out/kernel.txt"
+root 'lxc-attach -n android -- /system/bin/logcat -d -b all' > "$out/android.txt"
+root 'journalctl -b --no-pager' > "$out/journal.txt"
+grep -q '===== crashes' "$out/summary.txt" || { echo "the phone refused; is PASSWORD right?" >&2; exit 1; }
+echo "saved in $out"

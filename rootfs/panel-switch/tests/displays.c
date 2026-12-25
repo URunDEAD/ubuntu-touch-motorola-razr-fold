@@ -3,6 +3,7 @@
 #define _GNU_SOURCE
 #include <assert.h>
 #include <dlfcn.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -15,8 +16,10 @@ struct config { uint32_t id; uint64_t display; int32_t width, height; int64_t pe
 enum { INNER = 0, COVER = 5, MONITOR = 1, SECOND = 2 };
 #ifdef FAKE_HWC2
 struct listener *composer;
+static atomic_int changing; /* libhwc2 has no lock around its list of displays */
+static void change(void) { assert(!changing++); usleep(300000); changing--; }
 uint64_t *hwc2_compat_device_get_display_by_id(void *d, uint64_t id) { uint64_t *p = malloc(8); *p = id; return p; }
-void hwc2_compat_device_on_hotplug(void *d, uint64_t id, bool c) {}
+void hwc2_compat_device_on_hotplug(void *d, uint64_t id, bool c) { change(); }
 struct config *hwc2_compat_display_get_active_config(uint64_t *d) {
     struct config *c = calloc(1, sizeof *c);
     c->display = *d; c->width = *d == COVER ? 1080 : *d == INNER ? 2484 : 1920; c->height = *d == COVER ? 2520 : *d == INNER ? 2232 : 1080;
@@ -28,8 +31,10 @@ void hwc2_compat_display_destroy_layer(uint64_t *d, void *l) {}
 void hwc2_compat_device_register_callback(void *d, struct listener *l, int seq) {
     composer = l;
     l->hotplug(l, 0, INNER, true, true);
-    if (getenv("MONITOR_FIRST")) l->hotplug(l, 0, MONITOR, true, true);
+    const char *at_start = getenv("MONITOR") ?: "";
+    if (!strcmp(at_start, "before cover")) l->hotplug(l, 0, MONITOR, true, true);
     l->hotplug(l, 0, COVER, true, true);
+    if (!strcmp(at_start, "after cover")) l->hotplug(l, 0, MONITOR, true, true);
 }
 #else
 static char seen[256];
@@ -47,15 +52,24 @@ int main(void) {
     reg(&mir, &mir, 0);
     expect("+0p ");                                /* nothing but the inner display during the registration */
     struct listener *c = *(struct listener **)dlsym(lib, "composer");
-    bool first = getenv("MONITOR_FIRST");
+    bool first = getenv("MONITOR");
+    if (getenv("PICTURES")) {                      /* repeated only while the screen is on */
+        int (*power)(uint64_t *, int) = dlsym(RTLD_DEFAULT, "hwc2_compat_display_set_power_mode");
+        uint64_t inner = INNER;
+        sleep(4); expect("+0p "); power(&inner, 2); sleep(3); power(&inner, 0); usleep(100000);
+        size_t n = strlen(seen);
+        assert(n >= 12 && n <= 20 && !strstr(seen, "5") && !strstr(seen, "-")); sleep(2); assert(strlen(seen) == n);
+        puts("last picture again: ok");
+        return 0;
+    }
     if (!first) { sleep(4); expect("+0p "); c->hotplug(c, 0, MONITOR, true, true); }
     sleep(first ? 5 : 2);
     expect("+0p +1 ");                             /* external, although the composer says primary */
     c->hotplug(c, 0, SECOND, true, true); c->hotplug(c, 0, SECOND, false, true);
-    c->hotplug(c, 0, COVER, true, true);
+    c->hotplug(c, 0, COVER, true, true); c->hotplug(c, 0, INNER, false, true);
     c->hotplug(c, 0, MONITOR, false, true); c->hotplug(c, 0, MONITOR, true, true);
     sleep(5);
     expect("+0p +1 -1 +1 ");
-    puts(first ? "displays, monitor plugged in at the start: ok" : "displays: ok");
+    printf("displays%s%s: ok\n", first ? ", monitor at the start, " : "", first ? getenv("MONITOR") : "");
 }
 #endif

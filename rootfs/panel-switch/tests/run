@@ -12,4 +12,5 @@ gcc -shared -fPIC -DFAKE_HWC2 -o "$t/libhwc2.so.1" tests/displays.c
 gcc -Wl,--export-dynamic -o "$t/displays" tests/displays.c -ldl
 export LD_LIBRARY_PATH="$t"
 LD_PRELOAD="$t/libpanel_switch.so" "$t/displays"
-MONITOR_FIRST=1 LD_PRELOAD="$t/libpanel_switch.so" "$t/displays"
+for at in "before cover" "after cover"; do MONITOR="$at" LD_PRELOAD="$t/libpanel_switch.so" "$t/displays"; done
+PICTURES=1 LD_PRELOAD="$t/libpanel_switch.so" "$t/displays"

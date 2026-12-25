@@ -18,7 +18,9 @@
 //! the screen is switched on; otherwise a folded phone in a pocket would light its cover display.
 //!
 //! A monitor on the USB port is announced to Mir as its external display, from the same thread and for
-//! the same reason. Mir knows one such display, so a second monitor stays dark.
+//! the same reason. Mir knows one such display, so a second monitor stays dark. The composer announces a
+//! monitor only when the next picture comes, and an idle shell draws none. So when the kernel reports a
+//! change of displays, Mir shows its last picture again a few times.
 //!
 //! It also tells Mir how hard the pen is pressed, see `pen.rs`.
 #![no_std]
@@ -85,6 +87,8 @@ extern "C" {
     fn write(fd: c_int, buffer: *const u8, size: usize) -> isize;
     fn close(fd: c_int) -> c_int;
     fn eventfd(initial: u32, flags: c_int) -> c_int;
+    fn socket(domain: c_int, kind: c_int, protocol: c_int) -> c_int;
+    fn bind(fd: c_int, address: *const c_void, length: u32) -> c_int;
     fn pipe2(fds: *mut c_int, flags: c_int) -> c_int;
     fn free(p: *mut c_void);
     fn poll(fds: *mut PollFd, count: c_ulong, timeout_ms: c_int) -> c_int;
@@ -112,8 +116,10 @@ static MONITOR: AtomicU64 = AtomicU64::new(NONE);
 /// Where the composer's announcements wait for the display thread, and whether that thread runs.
 static NEWS: AtomicI32 = AtomicI32::new(-1);
 static STARTED: AtomicBool = AtomicBool::new(false);
-/// Taken while Mir works on a change of displays.
+/// Taken while the displays change, see `one_at_a_time`.
 static CHANGING: AtomicBool = AtomicBool::new(false);
+/// Which of the phone's own displays Mir uses.
+static SHOWN: AtomicU64 = AtomicU64::new(INNER);
 /// Whether Mir has its display switched on, and an eventfd that tells the hinge thread about it.
 static SCREEN_ON: AtomicBool = AtomicBool::new(false);
 static TURNED_ON: AtomicI32 = AtomicI32::new(-1);
@@ -125,6 +131,10 @@ unsafe extern "C" fn on_hotplug(l: *mut Listener, seq: i32, display: u64, connec
         return;
     }
     if display == INNER {
+        // It is built in. The composer reports a trouble as a disconnection too, and Mir would end over it.
+        if !connected {
+            return;
+        }
         core::mem::transmute::<*mut c_void, OnHotplug>(mir)(l, seq, display, connected, primary);
         return;
     }
@@ -161,6 +171,7 @@ extern "C" fn display_thread(news: *mut c_void) -> *mut c_void {
         if lib.is_null() || device.is_null() {
             return core::ptr::null_mut();
         }
+        spawn(picture_thread, core::ptr::null_mut());
         loop {
             let mut a = Announcement { display: NONE, connected: 0 };
             if read(news as usize as c_int, (&raw mut a).cast(), size_of::<Announcement>()) != size_of::<Announcement>() as isize {
@@ -171,6 +182,56 @@ extern "C" fn display_thread(news: *mut c_void) -> *mut c_void {
             handle(lib, device, a.display, a.connected != 0);
         }
     }
+}
+
+#[repr(C)]
+struct NetlinkAddress {
+    family: u16,
+    pad: u16,
+    pid: u32,
+    groups: u32,
+}
+const AF_NETLINK: c_int = 16;
+const SOCK_RAW_CLOEXEC: c_int = 3 | O_CLOEXEC;
+const KOBJECT_UEVENT: c_int = 15;
+
+/// Gives the composer the pictures it waits for before it announces a monitor.
+extern "C" fn picture_thread(_: *mut c_void) -> *mut c_void {
+    unsafe {
+        let messages = socket(AF_NETLINK, SOCK_RAW_CLOEXEC, KOBJECT_UEVENT);
+        let address = NetlinkAddress { family: AF_NETLINK as u16, pad: 0, pid: 0, groups: 1 };
+        if messages < 0 || bind(messages, (&raw const address).cast(), size_of::<NetlinkAddress>() as u32) != 0 {
+            return core::ptr::null_mut();
+        }
+        let mut left = PICTURES; // for a monitor that was there first
+        let mut buffer = [0u8; 4096];
+        loop {
+            let mut wait = PollFd { fd: messages, events: POLLIN, revents: 0 };
+            let ready = poll(&mut wait, 1, if left > 0 { 0 } else { -1 });
+            if ready > 0 {
+                let n = read(messages, buffer.as_mut_ptr().cast(), buffer.len());
+                // Lost messages count too.
+                if n < 0 || display_changed(&buffer[..n as usize]) {
+                    left = PICTURES;
+                }
+            } else if ready == 0 {
+                left -= 1;
+                usleep(1_000_000);
+                if SCREEN_ON.load(Ordering::Acquire) {
+                    one_at_a_time(|| announce(SHOWN.load(Ordering::Acquire), true, true));
+                }
+            }
+        }
+    }
+}
+
+/// How many pictures to repeat, one per second. The composer waits up to 5 seconds for one.
+const PICTURES: u32 = 8;
+
+/// Whether this kernel message is about a monitor that came or went.
+fn display_changed(message: &[u8]) -> bool {
+    let has = |text: &[u8]| message.split(|&b| b == 0).any(|line| line == text);
+    has(b"SUBSYSTEM=drm") && has(b"ACTION=change")
 }
 
 unsafe fn handle(lib: *mut c_void, device: *mut c_void, display: u64, connected: bool) {
@@ -188,7 +249,7 @@ unsafe fn handle(lib: *mut c_void, device: *mut c_void, display: u64, connected:
     if display == monitor {
         return;
     }
-    let size = size_of_display(lib, device, display);
+    let size = one_at_a_time(|| size_of_display(lib, device, display));
     if cover == NONE && size == Some(COVER_SIZE) {
         COVER.store(display, Ordering::Release);
         spawn(cover_thread, core::ptr::null_mut());
@@ -198,16 +259,29 @@ unsafe fn handle(lib: *mut c_void, device: *mut c_void, display: u64, connected:
     }
 }
 
-/// Announces a change to Mir. A change that arrives while the shell still applies the last one can fail,
-/// and Mir then ignores all later ones, so this returns only when that should be over.
-unsafe fn tell_mir(display: u64, connected: bool, primary: bool) {
+/// Runs `f` while no other thread here changes displays. libhwc2's list of them has no lock.
+unsafe fn one_at_a_time<T>(f: impl FnOnce() -> T) -> T {
     while CHANGING.swap(true, Ordering::AcqRel) {
         usleep(50_000);
     }
+    let result = f();
+    CHANGING.store(false, Ordering::Release);
+    result
+}
+
+/// Announces a change to Mir. A change that arrives while the shell still applies the last one can fail,
+/// and Mir then ignores all later ones, so this returns only when that should be over.
+unsafe fn tell_mir(display: u64, connected: bool, primary: bool) {
+    one_at_a_time(|| {
+        announce(display, connected, primary);
+        usleep(SETTLE_US);
+    });
+}
+
+/// Announcing the display in use once more makes Mir show its last picture again.
+unsafe fn announce(display: u64, connected: bool, primary: bool) {
     let mir = core::mem::transmute::<*mut c_void, OnHotplug>(MIR_ON_HOTPLUG.load(Ordering::Acquire));
     mir(LISTENER.load(Ordering::Acquire), 0, display, connected, primary);
-    usleep(SETTLE_US);
-    CHANGING.store(false, Ordering::Release);
 }
 
 /// The size of a display that nobody has used yet.
@@ -244,7 +318,7 @@ extern "C" fn cover_thread(_: *mut c_void) -> *mut c_void {
     unsafe {
         let lib = dlopen(c"libhwc2.so.1".as_ptr(), RTLD_LAZY | RTLD_NOLOAD);
         let cover = COVER.load(Ordering::Acquire);
-        switch_off(lib, DEVICE.load(Ordering::Acquire), cover);
+        one_at_a_time(|| switch_off(lib, DEVICE.load(Ordering::Acquire), cover));
         follow_hinge(cover);
     }
     core::ptr::null_mut()
@@ -282,7 +356,6 @@ unsafe fn open_hinge() -> c_int {
 
 /// Tells Mir which display to use, now and each time the phone is folded or unfolded. Does not return.
 unsafe fn follow_hinge(cover: u64) {
-    let mut shown = INNER;
     let turned_on = eventfd(0, EFD_NONBLOCK | O_CLOEXEC);
     TURNED_ON.store(turned_on, Ordering::Release);
     loop {
@@ -296,8 +369,8 @@ unsafe fn follow_hinge(cover: u64) {
                 break;
             }
             let wanted = if switches[0] & 1 == 1 { cover } else { INNER };
-            if wanted != shown && SCREEN_ON.load(Ordering::Acquire) {
-                shown = wanted;
+            if wanted != SHOWN.load(Ordering::Acquire) && SCREEN_ON.load(Ordering::Acquire) {
+                SHOWN.store(wanted, Ordering::Release);
                 tell_mir(wanted, true, true);
                 continue;
             }
@@ -422,7 +495,8 @@ pub unsafe extern "C" fn hwc2_compat_display_set_power_mode(display: *mut c_void
     }
     let result = core::mem::transmute::<*mut c_void, SetPowerMode>(real)(display, mode);
     let monitor = MONITOR.load(Ordering::Acquire);
-    if monitor != NONE && active_config(lib, display).is_some_and(|c| c.display == monitor) {
+    // A monitor that was just pulled has no size any more. The phone's own displays always have one.
+    if monitor != NONE && active_config(lib, display).is_none_or(|c| c.display == monitor) {
         return result;
     }
     let on = mode != POWER_OFF;

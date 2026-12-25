@@ -115,7 +115,7 @@ part named in the row was measured and the rest was not.
 | MTP access | works (200 MB copied both ways without a difference, about 20 MB/s). No access while locked, tested with a client that asks directly |
 | Internet over USB for the computer | partial (works with a simulated network; off by default; not tried with Wi-Fi or a SIM) |
 | ADB access | works, off by default (60 MB both ways without a difference; a computer needs permission on the phone, the dialog there is not tested) |
-| Wired external monitor | partial (a monitor on a USB-C dock stayed dark, because monitors were not passed on to the display server. They are now; tested on the computer with a simulated composer, not on a monitor) |
+| Wired external monitor | partial (a monitor on a USB-C dock stayed dark, because monitors were not passed on to the display server. They are now. Plugging and pulling was stress-tested on the computer with a simulated composer, never with a monitor) |
 
 ### Not on the list, but tested
 

@@ -30,9 +30,19 @@ pub fn ip(args: &[&str]) -> io::Result<()> {
     if s.success() { Ok(()) } else { Err(io::Error::other(format!("ip {args:?}: {s}"))) }
 }
 
+/// The kernel puts the role in use in brackets, as in `[host] device`.
+fn is_host() -> bool {
+    let ports = fs::read_dir("/sys/class/typec").into_iter().flatten().flatten();
+    ports.into_iter().any(|p| fs::read_to_string(p.path().join("data_role")).is_ok_and(|r| r.contains("[host]")))
+}
+
 pub fn run() -> io::Result<()> {
     let udc = format!("/sys/class/udc/{UDC}");
     if !wait_for(&udc, 5) {
+        // A dock or a stick is attached, which needs the phone as the host. Changing roles would cut it off.
+        if is_host() {
+            return Err(io::Error::other("the phone is the USB host, trying again later"));
+        }
         // Without the Android side nothing chooses the port's role.
         let r = if wait_for(ROLE, 15) { fs::write(ROLE, "peripheral") } else { Err(io::ErrorKind::NotFound.into()) };
         log(&format!("asked for USB peripheral mode: {r:?}"));

@@ -189,7 +189,11 @@ To allow a partition, list its name in `/usr/share/blanc/write-allow` in the ove
 - **External monitor.** `panel-switch` tells the cover from a monitor by its size (1080x2520) and announces a monitor to Mir as the external
   display, from a thread of its own, because the composer holds a lock while it announces. The Mir patch adds what a display that comes and goes
   needs: a lock around the list of displays, no stop when the composer refuses a picture for a pulled monitor, and a time limit
-  for its last picture. One monitor at a time. Test on the computer: `rootfs/panel-switch/tests/run`.
+  for its last picture. The vendor's composer announces a monitor only once a new picture is drawn, and an idle shell draws none, so the
+  last picture is shown again a few times after the kernel reports a change. One monitor at a time. Tests on the computer: `rootfs/panel-switch/tests/run`, and
+  `rootfs/patches/tests/run`, which plugs, pulls, folds and blanks all at once under two sanitizers. That test also found a fault without
+  any monitor: opening and closing the phone quickly could leave the display dark. Fixed in the patch.
+- **Logs.** `tools/phone-logs` collects what the phone wrote about fingerprint, monitor and pen.
 - **Pen mode.** The touch driver looks for a pen only in this mode, and drops it when a display sleeps. That also happens on folding, while the
   screen stays on, so `blanc-input` switches it on again after the hinge moves as well. Stopping `blanc-pen.service` leaves the mode.
 - **Pen pressure.** Mir asks for it through a function that only Ubuntu's old libinput had (`libinput_event_touch_get_pressure`), and else

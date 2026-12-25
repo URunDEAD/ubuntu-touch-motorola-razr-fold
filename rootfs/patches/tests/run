@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Plugs a simulated monitor in and out of the patched Mir platform on the computer, once with AddressSanitizer
+# and once with ThreadSanitizer. usage: run <mir-android2-platform> <mir1> <arm64 root with their build packages> [seconds [seed]]
+# Needs g++ and the sanitizers. VERBOSE=1 shows Mir's log, ONLY=address or ONLY=thread runs one of the two.
+set -euo pipefail
+p=$(realpath "$1") m=$(realpath "$2") r=$(realpath "$3") seconds=${4:-20} seed=${5:-1}
+here=$(dirname "$(realpath "$0")"); t=$(mktemp -d); trap 'rm -r "$t"' EXIT
+a=$p/src/platforms/android
+flags=(-std=gnu++17 -fpermissive -w -g -O1 -fno-omit-frame-pointer -DANDROID -D_GNU_SOURCE
+    '-DMIR_SERVER_GL_H=<GLES2/gl2.h>' '-DMIR_SERVER_GLEXT_H=<GLES2/gl2ext.h>'
+    -DMIR_SERVER_EGL_OPENGL_API=EGL_OPENGL_ES_API -DMIR_SERVER_EGL_OPENGL_BIT=EGL_OPENGL_ES2_BIT
+    -DMIR_VERSION_MAJOR=1 -DMIR_VERSION_MINOR=8 -DMIR_VERSION_MICRO=0)
+for d in "$p" "$p"/{include/platform,include/renderers/gl,include/renderers/sw,src/platforms/common/server,src/include/platform,src/include/gl} \
+    "$a"/{include,server} "$r"/usr/include/mir1{core,platform,common,renderer,client,cookie,server} \
+    "$m"/{src/include/platform,src/include/common,include/platform,include/core,include/common}; do flags+=(-I"$d"); done
+for d in android-28 hybris/eglplatformcommon hybris/platformcommon android-30; do flags+=(-isystem "$r/usr/include/$d"); done
+flags+=(-idirafter "$r/usr/include") # the computer's own C library comes first
+sources=("$here"/{hotplug,fakes}.cpp
+    "$a"/server/{display,display_buffer,display_configuration,display_group,gl_context,framebuffers,hwc_blanking_control,hwc_device}.cpp
+    "$a"/server/{hwc_fallback_gl_renderer,hwc_layerlist,hwc_layers,interpreter_cache,real_hwc2_wrapper,server_render_window,virtual_output}.cpp
+    "$a"/common/{android_native_buffer,mir_native_window,syncfence}.cpp
+    "$m"/src/platform/graphics/{atomic_frame,display_configuration,egl_error,egl_resources,texture}.cpp
+    "$m"/src/core/{fd,geometry/ostream,geometry/rectangle,geometry/rectangles}.cpp
+    "$m"/src/common/{output_type_names,sharedlibrary/module_deleter}.cpp)
+# Harmless and older than the patch: Mir allocates its layer lists larger than their type, does not tidy up at
+# its end, and sets a display's power state while the compositor may be reading it. Callbacks share their locks, which
+# ThreadSanitizer takes for a cycle. A real deadlock makes the program stop with an error by itself.
+export ASAN_OPTIONS=new_delete_type_mismatch=0 LSAN_OPTIONS="print_suppressions=0:suppressions=$t/leaks" TSAN_OPTIONS="suppressions=$t/races"
+printf 'leak:hwc2_compat_%s\n' device_new display_create_layer >"$t/leaks"
+printf '%s\n' race:mir::graphics::android::DisplayBuffer::configure deadlock:refresh_hook deadlock:vsync_hook >"$t/races"
+for s in ${ONLY:-address thread}; do
+    mkdir "$t/$s"
+    for f in "${sources[@]}"; do g++ "${flags[@]}" -fsanitize=$s -c "$f" -o "$t/$s/${f//\//_}.o" & done
+    wait
+    g++ -fsanitize=$s -Wl,--wrap=close -rdynamic -o "$t/$s/hotplug" "$t/$s"/*.o -ldl
+    echo "== $s sanitizer"
+    "$t/$s/hotplug" "$seconds" "$seed"
+done
