@@ -117,7 +117,7 @@ fn touchscreen(pen: &File) -> io::Result<File> {
         (ABS_MT_POSITION_Y, y),
         (ABS_MT_TRACKING_ID, 0xffff),
     ];
-    virtual_device("blanc-pen", BTN_TOUCH, &axes, Some(INPUT_PROP_DIRECT))
+    virtual_device("blanc-pen", &[BTN_TOUCH], &axes, Some(INPUT_PROP_DIRECT))
 }
 
 fn pen_mode() {

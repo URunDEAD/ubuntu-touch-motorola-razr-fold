@@ -39,7 +39,7 @@ fn watch(name: &str, wanted: Event, mut key: &File) -> io::Result<()> {
 }
 
 pub fn run() -> io::Result<()> {
-    let key: &File = Box::leak(Box::new(virtual_device("blanc-wake", KEY_WAKEUP, &[], None)?));
+    let key: &File = Box::leak(Box::new(virtual_device("blanc-wake", &[KEY_WAKEUP], &[], None)?));
     // One thread each: a device that never appears must not stop the others.
     let watchers = DEVICES.map(|(name, wanted)| thread::spawn(move || (name, watch(name, wanted, key))));
     for watcher in watchers {

@@ -2,13 +2,16 @@
 //!
 //! `storage` write-protects flash and mounts the Android partitions of the running slot read-only.
 //! `clock` gives Ubuntu Touch's timekeeper the time difference that Android saved.
-//! `usb` brings up a USB network and log console.
+//! `sensors` repairs a start in which the sensor DSP did not come up.
+//! `usb` brings up a USB network and log console. `mtp` adds file transfer to it, `mtp-stop` removes it.
 //! `lp <super image> <a|b>` lists a slot's logical partitions; it changes nothing.
 
 mod clock;
 mod dm;
 mod lp;
+mod mtp;
 mod ramcopy;
+mod sensors;
 mod storage;
 mod usb;
 
@@ -38,9 +41,12 @@ fn main() {
     let r = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["storage"] => storage::run(),
         ["clock"] => clock::run(),
+        ["sensors"] => sensors::run(),
         ["usb"] => usb::run(),
+        ["mtp"] => mtp::run(),
+        ["mtp-stop"] => mtp::stop(),
         ["lp", image, slot @ ("a" | "b")] => list(image, slot),
-        _ => Err(io::Error::other("usage: blanc-boot storage | clock | usb | lp <super image> <a|b>")),
+        _ => Err(io::Error::other("usage: blanc-boot storage | clock | sensors | usb | mtp | mtp-stop | lp <super image> <a|b>")),
     };
     if let Err(e) = r {
         log(&format!("failed: {e}"));

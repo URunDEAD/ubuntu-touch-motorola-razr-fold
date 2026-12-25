@@ -1,0 +1,12 @@
+# See rootfs/blanc-boot/src/sensors.rs in the port's repository.
+[Unit]
+Description=Check that the sensor DSP came up, and restart it if not
+After=lxc-android-config.service
+Requires=lxc-android-config.service
+
+[Service]
+Type=exec
+ExecStart=/usr/libexec/blanc/blanc-boot sensors
+
+[Install]
+WantedBy=multi-user.target

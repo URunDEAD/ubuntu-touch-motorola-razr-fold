@@ -4,6 +4,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::mem::{size_of, zeroed};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::path::Path;
 use std::thread::sleep;
 use std::time::Duration;
 
@@ -78,13 +79,18 @@ pub fn wait(files: &[&File]) -> io::Result<Vec<bool>> {
     }
 }
 
-/// The device appears when Android's side has loaded the touch driver.
+/// The device appears when Android's side has loaded its driver.
 pub fn find(name: &str) -> String {
+    find_with(name, |_| true)
+}
+
+/// For names that several devices have. `fits` gets the device's directory in sysfs.
+pub fn find_with(name: &str, fits: impl Fn(&Path) -> bool) -> String {
     loop {
         for entry in fs::read_dir("/sys/class/input").into_iter().flatten().flatten() {
             let node = entry.file_name().to_string_lossy().into_owned();
             let found = fs::read_to_string(entry.path().join("device/name")).unwrap_or_default();
-            if node.starts_with("event") && found.trim_end() == name {
+            if node.starts_with("event") && found.trim_end() == name && fits(&entry.path().join("device")) {
                 return format!("/dev/input/{node}");
             }
         }
@@ -111,11 +117,13 @@ pub fn screen_on() -> bool {
     fs::read_to_string(BACKLIGHT).is_ok_and(|v| v.trim() != "0")
 }
 
-/// Creates an input device with one key and the given axes with their highest values.
-pub fn virtual_device(name: &str, key: u16, axes: &[(u16, i32)], property: Option<libc::c_ulong>) -> io::Result<File> {
+/// Creates an input device with some keys and the given axes with their highest values.
+pub fn virtual_device(name: &str, keys: &[u16], axes: &[(u16, i32)], property: Option<libc::c_ulong>) -> io::Result<File> {
     let out = OpenOptions::new().write(true).open("/dev/uinput")?;
     ioctl_value(&out, UI_SET_EVBIT, EV_KEY.into())?;
-    ioctl_value(&out, UI_SET_KEYBIT, key.into())?;
+    for &key in keys {
+        ioctl_value(&out, UI_SET_KEYBIT, key.into())?;
+    }
     if let Some(property) = property {
         ioctl_value(&out, UI_SET_PROPBIT, property)?;
     }

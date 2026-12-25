@@ -55,6 +55,10 @@ The image starts only as much as `STAGE` allows. A held stage can be released ov
   Both SSH services here refuse passwords. The empty password still works for `sudo` and on the phone itself until the setup wizard sets one.
 - A USB serial port (`/dev/ttyACM*` on the computer) prints the journal. It takes no input. Treat captured logs as private.
 - adb is not started.
+- **File transfer (MTP)** runs next to the network. Ubuntu Touch's `mtp-server` needs a kernel function that this kernel lacks, so
+  `blanc-mtp.service` runs [uMTP-Responder](https://github.com/viveris/uMTP-Responder) and adds it to the port. The computer sees the home folder
+  without hidden files, and only while the screen is unlocked. If the responder ends, the network stays and the service adds it again.
+- Tethering and Settings' USB options need `usb-moded` and do not work yet.
 
 ## How the image reaches the phone
 
@@ -242,6 +246,12 @@ screen off and on, and sleep while folded.
 6. `blanc-input backlight` copies the brightness to the cover, and `blanc-input wake` switches the screen on when the phone is opened.
 7. `blanc-cover-rate.service` sets the cover to 120 Hz. This works only after the compositor has registered with the driver.
 
+## AI key
+
+The key is a plain search key, which Lomiri ignores. `blanc-input search-key` sends Super + A for it, Lomiri's shortcut for the app drawer
+with its search field. With the screen off, the key switches the screen on. The virtual device has too few keys to count as a keyboard, so
+the on-screen keyboard still appears.
+
 ## Double tap to wake
 
 The setting writes 49 (on) or 48 (off) to `/sys/class/touchscreen/*/gesture`: the driver reads decimal numbers, its codes are 0x31 and
@@ -256,11 +266,13 @@ Input device numbers change between starts. Find devices by name.
 
 ## Known faults
 
-**Rare start without sensors and camera** (1 of 20 starts on 2026-12-24/25). The sensor part of the audio DSP does not come up:
+**Rare start without sensors and camera** (seen once, in about 45 starts; not in 25 starts in a row afterwards). The sensor part of the audio DSP does not come up:
 `sscrpcd` repeats "No domains available", the camera driver waits forever for the DSP, and `MotFlip_LID` is missing. The rest works.
 Restarting the camera driver did not help; restarting the phone did. The cause is unknown. Ruled out:
 
 - Device permissions: the container has its own `/dev`, and it is right.
 - `sscrpcd` starting before the DSP's channel exists: it recovers when the channel appears later.
 
-`tools/health` shows it. If it happens, save `logcat -b all -v monotonic` at once: the repeated message pushes out the start within a minute.
+`blanc-sensors.service` now repairs it: if the fold switch is missing 40 seconds after the start, it keeps the logs in
+`/var/log/blanc-sensor-fault.log`, restarts the DSP through the vendor's switch `/sys/kernel/boot_adsp/ssr`, and then the drivers. This was
+checked by stopping the drivers on purpose, not with the real fault. USB and charging are not interrupted. `tools/health` shows the state.

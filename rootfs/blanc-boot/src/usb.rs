@@ -9,12 +9,12 @@ use std::process::Command;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-const GADGET: &str = "/sys/kernel/config/usb_gadget/blanc";
+pub const GADGET: &str = "/sys/kernel/config/usb_gadget/blanc";
 const ROLE: &str = "/sys/bus/platform/devices/a600000.ssusb/mode";
-const UDC: &str = "a600000.dwc3";
+pub const UDC: &str = "a600000.dwc3";
 const ADDRESS: &str = "10.15.19.82/24";
 
-fn wait_for(path: &str, secs: u64) -> bool {
+pub fn wait_for(path: &str, secs: u64) -> bool {
     let end = Instant::now() + Duration::from_secs(secs);
     while !Path::new(path).exists() {
         if Instant::now() > end {
@@ -49,7 +49,7 @@ pub fn run() -> io::Result<()> {
         w("idVendor", "0x1209")?; // pid.codes test ids
         w("idProduct", "0x0004")?;
         w("strings/0x409/manufacturer", "blanc")?;
-        w("strings/0x409/product", "Ubuntu Touch first boot")?;
+        w("strings/0x409/product", "Motorola Razr Fold")?;
         w("strings/0x409/serialnumber", "blanc-ut")?;
         w("functions/ncm.usb0/dev_addr", "02:00:00:00:52:01")?;
         w("functions/ncm.usb0/host_addr", "02:00:00:00:52:02")?;

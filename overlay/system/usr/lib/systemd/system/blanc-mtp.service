@@ -1,0 +1,15 @@
+# See rootfs/blanc-boot/src/mtp.rs in the port's repository.
+[Unit]
+Description=File transfer over USB (MTP)
+Requires=blanc-usb.service
+After=blanc-usb.service lightdm.service
+ConditionPathExists=!/userdata/.blanc-usb-moded
+
+[Service]
+ExecStart=/usr/libexec/blanc/blanc-boot mtp
+ExecStopPost=/usr/libexec/blanc/blanc-boot mtp-stop
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

@@ -112,7 +112,7 @@ part named in the row was measured and the rest was not.
 
 | Feature | Status |
 |---|---|
-| MTP access | todo (off while running from memory: USB is the only way in) |
+| MTP access | works (200 MB copied both ways without a difference, about 20 MB/s; the folders disappear while the screen is locked) |
 | ADB access | todo (same reason) |
 | Wired external monitor | todo (DisplayPort over USB-C, connector `DP-1` present) |
 
@@ -154,8 +154,8 @@ Evidence is what stock Android exposes on the phone. It shows the hardware is th
 | Reverse wireless charging | todo | Motorola power-share HAL |
 | Fast wired charging | todo | 80 W per Motorola |
 | Desktop mode on an external display | todo | Motorola mobile desktop package |
-| Barometer, compass, step counter | partial (barometer and compass deliver values) | sensors listed |
+| Barometer, compass, step counter | partial (barometer and compass deliver values; the step counter is available, no steps counted yet) | sensors listed |
 | Lift, flip and chop gestures | todo | Motorola sensors listed |
 | Two-cell battery reporting | todo | `main_battery` and `flip_battery` |
-| AI key | partial (sends `KEY_SEARCH`; nothing uses it yet) | reported to be a plain key sending `KEY_SEARCH`; to confirm |
+| AI key | partial (opens the app drawer with its search field, or switches the screen on; checked with injected key presses) | a plain key sending `KEY_SEARCH` |
 | Phone case detection | todo | `phone_case_hall_sensor` |

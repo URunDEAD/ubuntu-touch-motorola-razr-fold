@@ -1,0 +1,13 @@
+# See rootfs/input in the port's repository.
+[Unit]
+Description=Open the app drawer with the AI key
+After=lxc-android-config.service
+Requires=lxc-android-config.service
+
+[Service]
+ExecStart=/usr/libexec/blanc/blanc-input search-key
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

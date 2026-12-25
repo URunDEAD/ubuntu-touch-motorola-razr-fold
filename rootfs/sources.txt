@@ -1,4 +1,4 @@
-# sha256, file name, address. All are UBports' own builds.
+# sha256, file name, address. All are UBports' own builds, unless noted.
 # UBports' build server deletes old builds. Keep the files, or update all three fields together.
 # Root filesystem: 24.04-2.x arm64, build 205, 2026-12-23, 971803696 bytes, MD5 552643a31296fa6f3776cd70a313859d
 f256ab3acf071bd2bb1c6b2dafe6ab527bd39effdf5e5cf59201f6b90cca1e00 ubuntu-touch-android9plus-rootfs-arm64.tar.gz https://ci.ubports.com/job/ubuntu-touch-rootfs/job/ubports%252F24.04-2.x/205/artifact/ubuntu-touch-android9plus-rootfs-arm64.tar.gz
@@ -9,3 +9,5 @@ b28be0db8b926eac7cd751b946934d69013a6c82092fa7dfac22e998272d38bd vndservicemanag
 # Sound modules that speak the AIDL audio HAL, newer than those in build 205
 11bb28807fa5caa3ef0ec6289d22467dcd5a28811cb55839566cb6ad29c6c5cd pulseaudio-modules-droid-30.deb https://repo.ubports.com/pool/main/p/pulseaudio-modules-droid/pulseaudio-modules-droid-30_14.2.109-0ubports3~20261130175830.5~aa42b2e+ubports24.04.2_arm64.deb
 ffcf43d88deb6fd1df423781be969091498e1773915d6f5562a4b16bbf44ea98 libgbinder.deb https://repo.ubports.com/pool/main/libg/libgbinder/libgbinder_1.1.52-0ubports2~20261129173110.1~dc3677c+ubports24.04.2_arm64.deb
+# File transfer over USB without kernel support, from Ubuntu 24.04
+6aec93030597b95e6b79ebfcfb068deaed07bfab66b6dbfae54aa4e9f36d2d98 umtp-responder.deb http://ports.ubuntu.com/ubuntu-ports/pool/universe/u/umtp-responder/umtp-responder_1.3.10-1build1_arm64.deb

@@ -1,10 +1,12 @@
 //! Passes on input that Ubuntu Touch does not understand by itself.
 //!
-//! usage: `blanc-input pen [event device]`, `blanc-input wake` or `blanc-input backlight`
+//! usage: `blanc-input pen [event device]`, `blanc-input wake`, `blanc-input search-key` or
+//! `blanc-input backlight`
 
 mod backlight;
 mod evdev;
 mod pen;
+mod search;
 mod wake;
 
 fn main() {
@@ -12,9 +14,10 @@ fn main() {
     let result = match args.next().as_deref() {
         Some("pen") => pen::run(args.next()),
         Some("wake") => wake::run(),
+        Some("search-key") => search::run(),
         Some("backlight") => backlight::run(),
         _ => {
-            eprintln!("usage: blanc-input pen [event device] | wake | backlight");
+            eprintln!("usage: blanc-input pen [event device] | wake | search-key | backlight");
             std::process::exit(2);
         }
     };
