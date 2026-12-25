@@ -18,7 +18,7 @@ tested from memory too, including a second start; it has never been written to t
 | `absent-services` | [Rust program](../rootfs/absent-services): answers for Android services the drivers wait for |
 | `shared-secret` | [Rust program](../rootfs/shared-secret): makes the key that the fingerprint reader needs, once per start |
 | `display-rate` | [Rust program](../rootfs/display-rate): sets the inner display to 120 Hz before the compositor starts |
-| `input` | [Rust program](../rootfs/input): passes the pen on as touch (off until tried with a real pen), and a double tap as the wake-up key |
+| `input` | [Rust program](../rootfs/input): passes the pens of both displays on as touch, and a double tap as the wake-up key |
 | `connectivity-native` | [Rust library](../rootfs/connectivity-native): stand-in the modem's network daemon is linked against |
 | Patched packages | [`rootfs/patches`](../rootfs/patches/README.md): camera, sound and frame rate fixes, passed in as `LOCAL_DEBS` |
 | Vendor, odm, module partitions | The phone's own stock partitions, mounted read-only. Not in the image and not in this repository |
@@ -190,8 +190,10 @@ To allow a partition, list its name in `/usr/share/blanc/write-allow` in the ove
   display, from a thread of its own, because the composer holds a lock while it announces. The Mir patch adds what a display that comes and goes
   needs: a lock around the list of displays, no stop when the composer refuses a picture for a pulled monitor, and a time limit
   for its last picture. One monitor at a time. Test on the computer: `rootfs/panel-switch/tests/run`.
+- **Pen mode.** The touch driver looks for a pen only in this mode, and drops it when a display sleeps. That also happens on folding, while the
+  screen stays on, so `blanc-input` switches it on again after the hinge moves as well. Stopping `blanc-pen.service` leaves the mode.
 - **Pen pressure.** Mir asks for it through a function that only Ubuntu's old libinput had (`libinput_event_touch_get_pressure`), and else
-  takes 0.8. `panel-switch`, which is preloaded anyway, brings the function: for the touchscreen `blanc-pen` it reads the pressure from the
+  takes 0.8. `panel-switch`, which is preloaded anyway, brings the function: for the touchscreens `blanc-pen` and `blanc-pen1` it reads the pressure from the
   device, for fingers the value stays. The shell and the app's Qt plugin each divide by 1.28, which is evened out, so an app sees 0 to 1. A change of
   pressure without any movement is seen only at the next movement. Test on the computer: `rootfs/panel-switch/tests/run`.
 - **Sleep and USB.** The charger and the USB controller keep the phone awake while a cable is attached.

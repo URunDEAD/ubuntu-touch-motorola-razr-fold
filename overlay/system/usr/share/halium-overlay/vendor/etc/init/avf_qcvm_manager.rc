@@ -17,3 +17,6 @@ on init
     # itself, and it gets all five lenses, the rear ones also joined into one camera that zooms across them.
     # Bluetooth, cnd and xtra-daemon read it too.
     setprop ro.vendor.qti.va_aosp.support 1
+
+    # Shows the switch for wireless displays (Miracast) in Settings, Brightness & Display.
+    setprop ubuntu.widi.supported 1

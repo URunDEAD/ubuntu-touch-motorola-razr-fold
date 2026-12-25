@@ -62,7 +62,7 @@ part named in the row was measured and the rest was not.
 
 | Feature | Status |
 |---|---|
-| AppArmor patches | todo |
+| AppArmor patches | works (Halium's patches for network, socket and D-Bus rules are in the kernel, and the sandbox is active: it kept the media service from writing a crash dump) |
 | Anbox patches | n/a (deprecated) |
 | Battery percentage | works |
 | Offline charging | partial (built, never run: charges with dark screens and a red or green light; only used once `boot` holds this port. Until then the phone's stock Android start handles it) |
@@ -73,7 +73,7 @@ part named in the row was measured and the rest was not.
 | SD card storage | n/a (no slot) |
 | RTC time | works (first offset taken from Android) |
 | Shutdown / Reboot | partial (restart works; shutdown not tested) |
-| Wireless external monitor | todo |
+| Wireless external monitor | partial (Ubuntu Touch's Miracast service is included and Android's side has the video encoder it needs; the switch in Settings was hidden and is now shown. Never tried) |
 | Waydroid | todo (kernel and Waydroid 1.6.3 are ready; Waydroid's servers have no Android 16 vendor image, [another port](https://github.com/alpha-liu-01/giuliac-ut) builds 64-bit ones) |
 
 ### Network
@@ -137,11 +137,11 @@ Evidence is what stock Android exposes on the phone. It shows the hardware is th
 | Hinge angle and postures | partial (the angle is available to apps as the sensor `hingesensor` and reads 180 degrees when flat; other angles not tried, no app uses it) | `Hinge Angle` sensor |
 | High and variable refresh rate | partial (both displays fixed at 120 Hz: an animation in an app draws 120 frames per second; an idle display draws only a few. The rate does not adapt; power use not measured) | 24, 30, 60, 90, 120 and 165 Hz modes listed |
 | HDR | todo | HDR types reported by the display |
-| Pen: position and pressure | partial (position works as a finger with a simulated pen; not tried with a real one, off until then: `sudo touch /userdata/.blanc-pen`. Pressure is passed on to apps that read touch pressure; checked on the computer with a simulated pen, not on the phone) | stylus input device, 4096 pressure levels |
+| Pen: position and pressure | partial (reported as not working while it was switched off; now on by default. Position works as a finger with a simulated pen, pressure was checked on the computer. Not tried with a real one. If fingers work worse since: `sudo touch /userdata/.blanc-no-pen`, then restart) | stylus input device, 4096 pressure levels |
 | Pen: tilt | todo (the display server's touch events have no field for it) | stylus input device, -90 to 90 on both axes |
-| Pen: hover | todo | Motorola's documentation |
-| Pen: button | todo | one button documented; the driver declares three codes |
-| Pen on the cover display | todo | second stylus device; Motorola documents pen support on both displays |
+| Pen: hover | todo (the display server knows no pens. A hovering mouse pointer instead would switch the shell to desktop mode) | Motorola's documentation |
+| Pen: button | partial (a press away from the glass takes a screenshot; unit tests only) | one button documented; the driver declares three codes |
+| Pen on the cover display | partial (passed on like the inner one, unit tests only) | second stylus device; Motorola documents pen support on both displays |
 | Touch strip or touchpad mode | todo | `moto_foldable_touchpad`; purpose to confirm |
 | All rear and front cameras | partial | Main, ultrawide, telephoto and both front cameras take photos through Ubuntu Touch's camera interface. The camera app by itself reaches only the first camera of each side; a patch adds a button for the ultrawide and the second front camera. The patched app's files load, but the button was not tried yet. The camera app itself was tried by hand and works |
 | Fingerprint reader | partial (enrolling failed when tried by hand. Likely cause: nobody made the common key for the security chip's password and fingerprint programs; `blanc-shared-secret` now does, not tried yet) | in the power key |

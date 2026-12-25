@@ -1,23 +1,32 @@
 //! Makes the pen usable in Ubuntu Touch, whose display server knows no pens.
 //!
-//! The tip is passed on as a one-finger touchscreen called `blanc-pen`, which also has the pressure
-//! (`rootfs/panel-switch` hands it to the display server). Hovering, tilt and the side buttons have
-//! nowhere to go yet and are dropped. The touch driver itself ignores fingers
-//! and palm while the pen is near.
+//! Each display has a pen device of its own. The tip is passed on as a one-finger touchscreen called
+//! `blanc-pen` (inner display) or `blanc-pen1` (cover), which also has the pressure
+//! (`rootfs/panel-switch` hands it to the display server). Pressing the pen's button away from the glass
+//! takes a screenshot. Hovering and tilt have nowhere to go yet and are dropped. The touch driver itself
+//! ignores fingers and palm while the pen is near.
 //!
-//! The driver only looks for a pen in "pen mode", and leaves that mode whenever the screen goes off.
-//! So it is switched on at start and each time the backlight comes back.
+//! The driver only looks for a pen in "pen mode", and leaves that mode whenever the display goes to
+//! sleep: with the screen, and when the phone is folded or unfolded. So it is switched on again after each.
 
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::mem::{size_of, zeroed};
+use std::thread;
+use std::time::Duration;
 
 use crate::evdev::*;
 
-const PEN: &str = "goodix_stylus_input";
-const PEN_MODE: &str = "/sys/class/touchscreen/primary/stylus_mode";
+/// Each pen device and the touchscreen made from it: inner display, cover display.
+const PENS: [(&str, &str); 2] = [("goodix_stylus_input", "blanc-pen"), ("goodix_stylus_input1", "blanc-pen1")];
+const PEN_MODES: [&str; 2] = ["/sys/class/touchscreen/primary/stylus_mode", "/sys/class/touchscreen/secondary/stylus_mode"];
+const HINGE: &str = "MotFlip_LID";
+/// The display server's key for a screenshot.
+const KEY_SYSRQ: u16 = 99;
 const SYN_DROPPED: u16 = 3;
 const BTN_TOUCH: u16 = 0x14a;
+/// The driver declares three buttons. Motorola's key layout uses this one.
+const BTN_STYLUS: u16 = 0x14b;
 const ABS_X: u16 = 0;
 const ABS_Y: u16 = 1;
 const ABS_PRESSURE: u16 = 0x18;
@@ -50,6 +59,10 @@ struct Converter {
     id: i32,
     /// The kernel dropped events: everything until the next report is incomplete.
     lost: bool,
+    /// The button went down since the last report.
+    pressed: bool,
+    /// The button was pressed in the air, and nobody has asked yet.
+    clicked: bool,
 }
 
 impl Converter {
@@ -61,10 +74,13 @@ impl Converter {
                 if std::mem::take(&mut self.lost) {
                     self.now = query();
                 }
+                // While writing, a press is most likely an accident.
+                self.clicked |= std::mem::take(&mut self.pressed) && !self.now.down;
                 return self.report();
             }
             _ if self.lost => {}
             (EV_KEY, BTN_TOUCH, v) => self.now.down = v != 0,
+            (EV_KEY, BTN_STYLUS, 1) => self.pressed = true,
             (EV_ABS, ABS_X, v) => self.now.x = v,
             (EV_ABS, ABS_Y, v) => self.now.y = v,
             (EV_ABS, ABS_PRESSURE, v) => self.now.pressure = v,
@@ -113,7 +129,7 @@ fn state(pen: &File) -> Tip {
     read.map(|(x, y)| Tip { down, x, y, pressure }).unwrap_or_default()
 }
 
-fn touchscreen(pen: &File) -> io::Result<File> {
+fn touchscreen(pen: &File, name: &str) -> io::Result<File> {
     let (x, y) = (axis(pen, ABS_X)?.maximum, axis(pen, ABS_Y)?.maximum);
     // Without this axis the maximum is 0, and the display server takes a fixed pressure.
     let pressure = axis(pen, ABS_PRESSURE).map_or(0, |a| a.maximum);
@@ -126,52 +142,98 @@ fn touchscreen(pen: &File) -> io::Result<File> {
         (ABS_MT_POSITION_Y, y),
         (ABS_MT_TRACKING_ID, 0xffff),
     ];
-    virtual_device("blanc-pen", &[BTN_TOUCH], &axes, Some(INPUT_PROP_DIRECT))
+    virtual_device(name, &[BTN_TOUCH], &axes, Some(INPUT_PROP_DIRECT))
 }
 
-fn pen_mode() {
-    if let Err(e) = fs::write(PEN_MODE, "1") {
-        eprintln!("cannot switch on pen mode: {e}");
+fn pen_mode(on: bool) {
+    for path in PEN_MODES {
+        if let Err(e) = fs::write(path, if on { "1" } else { "0" }) {
+            eprintln!("cannot switch pen mode in {path}: {e}");
+        }
     }
 }
 
-pub fn run(path: Option<String>) -> io::Result<()> {
-    let path = path.unwrap_or_else(|| find(PEN));
-    let mut pen = File::open(&path)?;
-    let mut touch = touchscreen(&pen)?;
+/// Switches pen mode on, now and whenever a display may have left it.
+fn keep_pen_mode() -> io::Result<()> {
+    let mut hinge = File::open(find(HINGE))?;
     let mut messages = uevents()?;
     let mut lit = screen_on();
-    pen_mode();
-    println!("passing on {path}");
-    let mut converter = Converter::default();
     let mut buffer = [0u8; 8192];
     loop {
-        let ready = wait(&[&pen, &messages])?;
-        if ready[1] {
+        // A display falls asleep some time after the hinge moves, and forgets the mode only then. A
+        // sleeping display takes the mode when it wakes, and one that has it already ignores this.
+        for pause in [0, 1, 2] {
+            thread::sleep(Duration::from_secs(pause));
+            pen_mode(true);
+        }
+        loop {
+            let ready = wait(&[&hinge, &messages])?;
+            if ready[0] {
+                // Only that it moved counts.
+                let _ = hinge.read(&mut buffer[..EVENT_SIZE * 64])?;
+                break;
+            }
             match messages.read(&mut buffer) {
                 Ok(n) if !buffer[..n].windows(10).any(|w| w == b"/backlight") => {}
                 // Also when messages were lost: this only compares the state.
                 _ => {
                     let was = std::mem::replace(&mut lit, screen_on());
                     if lit && !was {
-                        pen_mode();
+                        break;
                     }
                 }
             }
         }
-        if ready[0] {
-            let n = pen.read(&mut buffer[..EVENT_SIZE * 64])?;
-            let mut out = Vec::new();
-            for e in events(&buffer[..n]) {
-                for (kind, code, value) in converter.take(e, || state(&pen)) {
-                    out.extend_from_slice(bytes(&event(kind, code, value)));
-                }
+    }
+}
+
+fn pass_on(path: &str, name: &str, mut button: &File) -> io::Result<()> {
+    let mut pen = File::open(path)?;
+    let mut touch = touchscreen(&pen, name)?;
+    println!("passing on {path} as {name}");
+    let mut converter = Converter::default();
+    let mut buffer = [0u8; EVENT_SIZE * 64];
+    loop {
+        let n = pen.read(&mut buffer)?;
+        let mut out = Vec::new();
+        for e in events(&buffer[..n]) {
+            for (kind, code, value) in converter.take(e, || state(&pen)) {
+                out.extend_from_slice(bytes(&event(kind, code, value)));
             }
-            if !out.is_empty() {
-                touch.write_all(&out)?;
+        }
+        if !out.is_empty() {
+            touch.write_all(&out)?;
+        }
+        if std::mem::take(&mut converter.clicked) {
+            for value in [1, 0] {
+                button.write_all(bytes(&event(EV_KEY, KEY_SYSRQ, value)))?;
+                button.write_all(bytes(&event(EV_SYN, SYN_REPORT, 0)))?;
             }
         }
     }
+}
+
+/// `path`: only this pen device, for tests, without touching pen mode.
+pub fn run(path: Option<String>) -> io::Result<()> {
+    let button: &File = Box::leak(Box::new(virtual_device("blanc-pen-button", &[KEY_SYSRQ], &[], None)?));
+    if let Some(path) = path {
+        return pass_on(&path, PENS[0].1, button);
+    }
+    // One thread each: a missing pen device must not stop the other.
+    let mut threads = vec![thread::spawn(|| ("pen mode", keep_pen_mode()))];
+    threads.extend(PENS.map(|(device, name)| thread::spawn(move || (name, pass_on(&find(device), name, button)))));
+    for t in threads {
+        if let Ok((name, Err(e))) = t.join() {
+            eprintln!("{name}: {e}");
+        }
+    }
+    Err(io::Error::other("all pens are gone"))
+}
+
+/// Leaves pen mode, for when the pen is no longer passed on.
+pub fn off() -> io::Result<()> {
+    pen_mode(false);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -216,6 +278,19 @@ mod tests {
         assert!(down.contains(&(EV_ABS, ABS_PRESSURE, 900)));
         assert!(feed(&mut c, &[(EV_ABS, ABS_PRESSURE, 2000), REPORT]).contains(&(EV_ABS, ABS_PRESSURE, 2000)));
         assert!(feed(&mut c, &[(EV_KEY, BTN_TOUCH, 0), REPORT]).contains(&(EV_ABS, ABS_PRESSURE, 0)));
+    }
+
+    #[test]
+    fn the_button_counts_only_in_the_air() {
+        let mut c = Converter::default();
+        assert!(feed(&mut c, &[(EV_KEY, BTN_STYLUS, 1), REPORT]).is_empty());
+        assert!(std::mem::take(&mut c.clicked));
+        feed(&mut c, &[REPORT, (EV_KEY, BTN_STYLUS, 0), REPORT]);
+        assert!(!c.clicked, "one press, one click");
+        feed(&mut c, &[(EV_KEY, BTN_STYLUS, 1), (EV_KEY, BTN_TOUCH, 1), REPORT]);
+        assert!(!c.clicked, "while writing");
+        feed(&mut c, &[(EV_KEY, BTN_TOUCH, 0), REPORT]);
+        assert!(!c.clicked, "held since writing");
     }
 
     #[test]

@@ -4,8 +4,8 @@
 //! old libinput had. Today's lacks them, so Mir takes fixed values. Mir looks the functions up by name
 //! among all libraries, so the ones here are found. It uses them only if all four exist.
 //!
-//! Fingers keep Mir's fixed values. For the pen, `blanc-input` puts the pressure on its touchscreen
-//! `blanc-pen`. libinput drops that axis, so it is read from the device itself.
+//! Fingers keep Mir's fixed values. For the pen, `blanc-input` puts the pressure on its touchscreens
+//! `blanc-pen` and `blanc-pen1`. libinput drops that axis, so it is read from the device itself.
 
 use core::ffi::{c_char, c_int, c_ulong, c_void, CStr};
 use core::sync::atomic::{AtomicI32, AtomicPtr, AtomicU32, Ordering};
@@ -20,7 +20,8 @@ const PRESSURE: f64 = 0.8;
 /// The shell and then the app's Qt plugin each divide by this. Apps should see 1 at full pressure.
 const QT_MAX: f64 = 1.28;
 
-const PEN: &CStr = c"blanc-pen";
+/// Inner display, cover display.
+const PENS: [&CStr; 2] = [c"blanc-pen", c"blanc-pen1"];
 const EVIOCGABS_PRESSURE: c_ulong = 2 << 30 | 24 << 16 | (b'E' as c_ulong) << 8 | (0x40 + 0x18);
 
 type Pointer = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
@@ -97,7 +98,7 @@ unsafe fn pen_pressure(touch: *mut c_void) -> Option<f64> {
     let text = |f: &AtomicPtr<c_void>| core::mem::transmute::<*mut c_void, Text>(f.load(Ordering::Acquire));
     let dev = pointer(&DEVICE)(pointer(&BASE)(touch));
     let name = text(&NAME)(dev);
-    if name.is_null() || CStr::from_ptr(name) != PEN {
+    if name.is_null() || !PENS.contains(&CStr::from_ptr(name)) {
         return None;
     }
     let sysname = text(&SYSNAME)(dev);
