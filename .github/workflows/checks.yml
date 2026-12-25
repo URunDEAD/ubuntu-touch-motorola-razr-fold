@@ -22,3 +22,14 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install 1.101.0 --profile minimal --component clippy --target aarch64-unknown-linux-gnu,aarch64-unknown-linux-musl --no-self-update && rustup default 1.101.0
       - run: tools/check
+  # The same rule as from-dev.yml, for checks that were started by hand. Never skip this job: GitHub counts skipped as passed.
+  from-dev:
+    name: from dev
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          SOURCE: ${{ github.event.pull_request.head.repo.full_name || github.repository }}:${{ github.head_ref || github.ref_name }}
+        run: |
+          echo "from $SOURCE"
+          [ "$SOURCE" = "$GITHUB_REPOSITORY:dev" ] || [ "$GITHUB_EVENT_NAME $GITHUB_REF" = "push refs/heads/main" ]

@@ -19,12 +19,7 @@ Ubuntu Touch 24.04 on the XT2651-1 (<code>blanc</code>): fold it, and the pictur
 > [!WARNING]
 > Work in progress, for developers. There is no ready-made image, installing erases the phone, and the way back to Android has not been tried.
 
-<p align="center">
-  <img src="docs/images/inner-app-drawer.png" height="380" alt="App drawer with the keyboard on the inner display">
-  <img src="docs/images/cover-welcome.png" height="380" alt="Welcome screen on the cover display">
-  <img src="docs/images/cover-language.png" height="380" alt="Language choice on the cover display">
-</p>
-<p align="center"><sub>Screenshots from the phone, only made smaller. Left: the inner display. Middle and right: the cover display.</sub></p>
+<p align="center"><img src="docs/images/main-screen.png" width="620" alt="Main screen of Ubuntu Touch with the app drawer open, on the inner display"></p>
 
 ## What works
 
@@ -147,6 +142,7 @@ Read the [safety rules](https://github.com/URunDEAD/linux-motorola-razr-fold/blo
 ## Contributing
 
 Changes go to `dev`. `main` only takes merges from `dev` that passed every check. `tools/check` runs the quick ones on your computer.
+If GitHub does not start them by itself: `gh workflow run checks.yml --ref dev` and `gh workflow run image.yml --ref dev`.
 Useful right now: people with this phone, a pen, a USB-C monitor or a SIM card.
 
 Thanks to [UBports](https://ubports.com), [Halium](https://halium.org) and the [projects this learned from](docs/references.md).
