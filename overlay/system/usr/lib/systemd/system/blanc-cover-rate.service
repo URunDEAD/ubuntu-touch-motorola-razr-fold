@@ -1,0 +1,11 @@
+# See rootfs/display-rate in the port's repository.
+[Unit]
+Description=Set the cover display to 120 Hz
+After=lightdm.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/blanc/blanc-display-rate cover
+
+[Install]
+WantedBy=multi-user.target

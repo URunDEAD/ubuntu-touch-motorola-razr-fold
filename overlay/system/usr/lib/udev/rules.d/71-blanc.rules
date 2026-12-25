@@ -7,13 +7,13 @@ ACTION!="remove", KERNEL=="binder|hwbinder|vndbinder", MODE="0666"
 ACTION!="remove", KERNEL=="uhid", GROUP="system", MODE="0660"
 ACTION!="remove", KERNEL=="qcom_haptic", GROUP="system", MODE="0660"
 
-# Inner display only: hide the cover display's touch and pen, both pens (untested), and helper
-# devices that look like touchpads. The inner touchscreen is "gdix_input_agent".
+# Touchscreens: "gdix_input_agent" (inner) and "gdix_input_agent1" (cover). Each sleeps with its panel.
+# Hidden: the pens' raw devices (blanc-input reads the inner one) and helpers that look like touchpads.
 SUBSYSTEM!="input", GOTO="blanc_end"
 KERNEL!="event*", GOTO="blanc_end"
-ATTRS{name}=="gdix_input_agent1|goodix_stylus_input|goodix_stylus_input1", ENV{LIBINPUT_IGNORE_DEVICE}="1"
+ATTRS{name}=="goodix_stylus_input|goodix_stylus_input1", ENV{LIBINPUT_IGNORE_DEVICE}="1"
 ATTRS{name}=="moto_foldable_touchpad|double-tap|s-double-tap|Moto CapSense *", ENV{LIBINPUT_IGNORE_DEVICE}="1"
-# The touchscreen counts in the phone's upright position, the display is mounted sideways.
+# These count in the phone's upright position, but the inner display is mounted sideways. The cover is not.
 ATTRS{name}=="gdix_input_agent|blanc-pen", ENV{LIBINPUT_CALIBRATION_MATRIX}="0 1 0 -1 0 1"
 LABEL="blanc_end"
 

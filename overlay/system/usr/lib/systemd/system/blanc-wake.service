@@ -1,6 +1,6 @@
 # See rootfs/input in the port's repository.
 [Unit]
-Description=Wake the phone on a double tap
+Description=Wake the phone on a double tap and on unfolding
 After=lxc-android-config.service
 Requires=lxc-android-config.service
 

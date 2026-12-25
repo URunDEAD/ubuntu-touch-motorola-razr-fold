@@ -1,8 +1,12 @@
-//! Sets the inner display to its fastest mode.
+//! Sets a display to its fastest mode, up to 120 Hz: the inner one, or with the argument `cover` the
+//! cover display. That one also has 165 Hz, in a mode group of its own, which is left alone.
 //!
 //! The display driver starts with mode 0, which is 60 Hz, and neither Mir nor libhybris can change
 //! the mode. Mir reads it once at start. So this runs before the compositor and uses Qualcomm's own
 //! service for it, `IDisplayConfig`. If anything fails, the display simply stays at 60 Hz.
+//!
+//! The driver knows the cover display only after the compositor has registered with it, so that call
+//! comes later. Its new mode takes effect the next time the display is switched on.
 #![no_std]
 #![no_main]
 
@@ -11,14 +15,18 @@ use core::ptr::null_mut;
 
 const IFACE: &CStr = c"vendor.qti.hardware.display.config.IDisplayConfig";
 const NAME: &CStr = c"vendor.qti.hardware.display.config.IDisplayConfig/default";
-/// `DisplayType::PRIMARY`
+/// `DisplayType::PRIMARY`, the inner display
 const PRIMARY: i32 = 1;
+/// `DisplayType::BUILTIN2`, the cover display
+const BUILTIN2: i32 = 4;
 
 // Transaction numbers, from the vendor's vendor.qti.hardware.display.config-V14-ndk.so.
 const GET_CONFIG_COUNT: c_uint = 4;
 const GET_ACTIVE_CONFIG: c_uint = 5;
 const SET_ACTIVE_CONFIG: c_uint = 6;
 const GET_DISPLAY_ATTRIBUTES: c_uint = 7;
+
+const SHORTEST_NS: i32 = 8_300_000;
 
 /// The driver may still be starting.
 const TRIES: u32 = 40;
@@ -103,35 +111,36 @@ unsafe fn call<const N: usize>(client: *mut c_void, code: c_uint, args: &[i32]) 
 }
 
 /// Frame time in nanoseconds, width and height of a mode.
-unsafe fn mode(client: *mut c_void, config: i32) -> Option<(i32, i32, i32)> {
+unsafe fn mode(client: *mut c_void, display: i32, config: i32) -> Option<(i32, i32, i32)> {
     let [present, _size, period, width, height] =
-        call(client, GET_DISPLAY_ATTRIBUTES, &[config, PRIMARY])?;
+        call(client, GET_DISPLAY_ATTRIBUTES, &[config, display])?;
     (present != 0 && period > 0).then_some((period, width, height))
 }
 
-unsafe fn set_fastest(client: *mut c_void) -> Option<()> {
-    let [active] = call(client, GET_ACTIVE_CONFIG, &[PRIMARY])?;
-    let [count] = call(client, GET_CONFIG_COUNT, &[PRIMARY])?;
-    let (mut period, width, height) = mode(client, active)?;
+unsafe fn set_fastest(client: *mut c_void, display: i32) -> Option<()> {
+    let [active] = call(client, GET_ACTIVE_CONFIG, &[display])?;
+    let [count] = call(client, GET_CONFIG_COUNT, &[display])?;
+    let (mut period, width, height) = mode(client, display, active)?;
     let mut best = active;
     // Of several equally fast modes, the first one: it differs from mode 0 in nothing but the rate.
     for config in 0..count.min(64) {
-        match mode(client, config) {
-            Some((p, w, h)) if (w, h) == (width, height) && p < period => (best, period) = (config, p),
+        match mode(client, display, config) {
+            Some((p, w, h)) if (w, h) == (width, height) && (SHORTEST_NS..period).contains(&p) => (best, period) = (config, p),
             _ => {}
         }
     }
     if best != active {
-        call::<0>(client, SET_ACTIVE_CONFIG, &[PRIMARY, best])?;
+        call::<0>(client, SET_ACTIVE_CONFIG, &[display, best])?;
     }
-    printf(c"mode %d of %d, %d ns per frame\n".as_ptr(), best, count, period);
+    printf(c"display %d: mode %d of %d, %d ns per frame\n".as_ptr(), display, best, count, period);
     Some(())
 }
 
 /// # Safety
 /// Called by libc.
 #[no_mangle]
-pub unsafe extern "C" fn main(_argc: c_int, _argv: *const *const c_char) -> c_int {
+pub unsafe extern "C" fn main(argc: c_int, _argv: *const *const c_char) -> c_int {
+    let display = if argc > 1 { BUILTIN2 } else { PRIMARY };
     let sm = gbinder_servicemanager_new(c"/dev/binder".as_ptr());
     if sm.is_null() || gbinder_servicemanager_wait(sm, 20_000) == 0 {
         printf(c"no servicemanager\n".as_ptr());
@@ -140,7 +149,7 @@ pub unsafe extern "C" fn main(_argc: c_int, _argv: *const *const c_char) -> c_in
     for _ in 0..TRIES {
         let mut status = 0;
         let remote = gbinder_servicemanager_get_service_sync(sm, NAME.as_ptr(), &mut status);
-        if !remote.is_null() && set_fastest(gbinder_client_new(remote, IFACE.as_ptr())).is_some() {
+        if !remote.is_null() && set_fastest(gbinder_client_new(remote, IFACE.as_ptr()), display).is_some() {
             return 0;
         }
         usleep(PAUSE_US);

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Replaces the system image of an installed Ubuntu Touch, and keeps /home, settings and Android's data.
+# usage: update-ubuntu <ubuntu.img>
+#   PASSWORD=...   the phone's password (empty until the setup wizard sets one)
+# Needs: the installed system running, connected by USB, and a key it accepts for SSH.
+# The old image stays as /userdata/ubuntu.img.old. The new one is used after a restart.
+set -euo pipefail
+img="$1"; size=$(stat -c %s "$img")
+phone() { ssh -q -p 8022 -o ConnectTimeout=8 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null phablet@10.15.19.82 "$@"; }
+# Home is on the same filesystem as the image, so the copy can be made without root and moved.
+new=/home/phablet/ubuntu.img.new
+[[ $(phone 'findmnt -no SOURCE /home') == /dev/sd* ]] || { echo "the running system is not the installed one" >&2; exit 1; }
+[ "$(phone 'df --output=avail -B1 /home | tail -1')" -gt $((2 * size)) ] || { echo "not enough space on the phone" >&2; exit 1; }
+sum=$(sha256sum "$img" | cut -d' ' -f1)
+echo "sending $((size >> 20)) MiB"
+zstd -q -1 -T0 -c "$img" | phone "zstd -q -d --sparse -f -o $new && sync $new"
+[ "$(phone "sha256sum $new" | cut -d' ' -f1)" = "$sum" ] || { echo "the copy on the phone differs, nothing was changed" >&2; exit 1; }
+echo "${PASSWORD:-}" | phone "sudo -S -p '' sh -ec '
+    cd /userdata; [ -f ubuntu.img ]
+    chown 0:0 user-data/phablet/ubuntu.img.new; chmod 644 user-data/phablet/ubuntu.img.new
+    ln -f ubuntu.img ubuntu.img.old; mv user-data/phablet/ubuntu.img.new ubuntu.img; sync -f .'"
+[ "$(phone 'sha256sum /userdata/ubuntu.img' | cut -d' ' -f1)" = "$sum" ] || { echo "the installed image differs from $img" >&2; exit 1; }
+echo "updated: $sum. Restart the phone to use it."

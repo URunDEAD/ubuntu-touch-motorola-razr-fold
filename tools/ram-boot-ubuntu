@@ -19,8 +19,11 @@ grep -q 'snapshot-update-status: none' "$LOG/before-$stamp.txt" || { echo "an up
 grep -qE 'slot-successful:_b: yes' "$LOG/before-$stamp.txt" && grep -q 'current-slot: b' "$LOG/before-$stamp.txt" || { echo "unexpected slot state, stopping" >&2; exit 1; }
 "$HERE/pfastboot" boot "$bootimg"
 iface() { ip -o link | awk -F': ' -v m="$MAC" 'index($0,m){print $2}'; }
-# An installed system replaces the initramfs' USB network with its own within seconds; wait for that one.
-[ $MODE = disk ] && sleep 25
+# An installed system needs nothing more from here; it brings its own USB network and SSH.
+if [ $MODE = disk ]; then
+  for _ in $(seq 60); do nc -z -w 2 10.15.19.82 8022 && { echo "Ubuntu Touch is up"; exit 0; }; sleep 2; done
+  echo "started, but it does not answer on USB" >&2; exit 1
+fi
 for _ in $(seq 60); do [ -n "$(iface)" ] && break; sleep 1; done
 # udev renames the new interface a moment after it appears.
 sleep 1; udevadm settle -t 10 || true; I=$(iface)
@@ -28,7 +31,6 @@ sleep 1; udevadm settle -t 10 || true; I=$(iface)
 sudo -n nmcli dev set "$I" managed no 2>/dev/null || true
 sudo -n ip addr replace 172.16.42.2/24 dev "$I"; sudo -n ip link set "$I" up
 ping -i 0.2 -q $PHONE >/dev/null 2>&1 & trap 'kill %1 2>/dev/null || true' EXIT
-[ $MODE = disk ] && exit 0
 sleep 1
 # Capture output before searching it: with pipefail, grep -q would break the pipe and look like a failure.
 sh() { python3 -I "$HERE/phone-shell" "$@"; }

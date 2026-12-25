@@ -1,0 +1,13 @@
+# See rootfs/input in the port's repository.
+[Unit]
+Description=Copy the brightness to the cover display
+After=lxc-android-config.service
+Requires=lxc-android-config.service
+
+[Service]
+ExecStart=/usr/libexec/blanc/blanc-input backlight
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

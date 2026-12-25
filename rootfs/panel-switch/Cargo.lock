@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "hwc-inner-only"
+name = "panel-switch"
 version = "0.1.0"

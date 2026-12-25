@@ -15,6 +15,9 @@ sudo -n mount -o ro,loop,noload,nodev,nosuid "$img" "$m" || { rmdir "$m"; echo "
 trap 'sudo -n umount "$m" && rmdir "$m"' EXIT
 ok 0 "mounts read-only"
 
+strings -a "$m/usr/lib/aarch64-linux-gnu/libqt5mir1server.so.1" | grep -q QTMIR_SENSOR_AXES && strings -a "$m"/usr/lib/aarch64-linux-gnu/mir1/server-platform/graphics-android2.so.16 | grep -q "primary display moves"
+ok $? "the display packages contain the patches for folding"
+
 # Every overlay file is present and unchanged, owned by root, and not writable by others.
 d=0
 while IFS= read -r -d '' f; do

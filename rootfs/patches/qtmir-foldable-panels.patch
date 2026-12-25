@@ -1,0 +1,186 @@
+Base: ubports/development/core/qtmir, branch ubports/24.04-2.x, 59ab0573
+Keeps the shell's screen when another built-in panel takes over, and turns sensor readings on a portrait
+panel if QTMIR_SENSOR_AXES=landscape. Install libqt5mir1server1, qtmir-qt5-mir1 and qml-module-qtmir0.1.
+
+diff --git a/src/platforms/mirserver/platformscreen.cpp b/src/platforms/mirserver/platformscreen.cpp
+index 14e0a545..375e4e07 100644
+--- a/src/platforms/mirserver/platformscreen.cpp
++++ b/src/platforms/mirserver/platformscreen.cpp
+@@ -150,6 +150,30 @@ public:
+ const QEvent::Type OrientationReadingEvent::m_type =
+         static_cast<QEvent::Type>(QEvent::registerEventType());
+ 
++namespace {
++Qt::ScreenOrientation nativeOrientationOf(const QRect &geometry)
++{
++    return (geometry.width() >= geometry.height()) ? Qt::LandscapeOrientation : Qt::PortraitOrientation;
++}
++
++// A foldable has one sensor for two panels, which may be mounted a quarter turn apart. With
++// QTMIR_SENSOR_AXES=landscape the sensor's axes are those of the landscape panel, and readings are
++// turned while a portrait panel is in use.
++QOrientationReading::Orientation readingForPanel(QOrientationReading::Orientation reading, Qt::ScreenOrientation native)
++{
++    static const bool landscapeAxes = qgetenv("QTMIR_SENSOR_AXES") == "landscape";
++    if (!landscapeAxes || native != Qt::PortraitOrientation)
++        return reading;
++    switch (reading) {
++        case QOrientationReading::LeftUp: return QOrientationReading::TopUp;
++        case QOrientationReading::TopUp: return QOrientationReading::RightUp;
++        case QOrientationReading::RightUp: return QOrientationReading::TopDown;
++        case QOrientationReading::TopDown: return QOrientationReading::LeftUp;
++        default: return reading;
++    }
++}
++} // namespace
++
+ PlatformScreen::PlatformScreen(const mir::graphics::DisplayConfigurationOutput &screen,
+                                const std::shared_ptr<OrientationSensor> orientationSensor)
+     : QObject(nullptr)
+@@ -171,8 +195,7 @@ PlatformScreen::PlatformScreen(const mir::graphics::DisplayConfigurationOutput &
+                       << ", geometry=" << geometry() << ")";
+ 
+     // Set the default orientation based on the initial screen dimmensions.
+-    m_nativeOrientation = (m_geometry.width() >= m_geometry.height())
+-        ? Qt::LandscapeOrientation : Qt::PortraitOrientation;
++    m_nativeOrientation = nativeOrientationOf(m_geometry);
+     qCDebug(QTMIR_SENSOR_MESSAGES) << "Screen - nativeOrientation is:" << m_nativeOrientation;
+ 
+     // If it's a landscape device (i.e. some tablets), start in landscape, otherwise portrait
+@@ -193,6 +216,19 @@ PlatformScreen::~PlatformScreen()
+     destroyWindows();
+ }
+ 
++// A nested server first sees changed hardware with Mir's defaults, scale 1 and form factor "monitor".
++// DisplayConfigurationPolicy sets both a moment later, and never makes a built-in panel a monitor.
++bool PlatformScreen::scaleIsDecided(const mir::graphics::DisplayConfigurationOutput &output)
++{
++    return !isBuiltIn(output) || output.form_factor != mir_form_factor_monitor;
++}
++
++bool PlatformScreen::isBuiltIn(const mir::graphics::DisplayConfigurationOutput &output)
++{
++    return output.type == mir::graphics::DisplayConfigurationOutputType::lvds
++            || output.type == mir::graphics::DisplayConfigurationOutputType::dsi;
++}
++
+ void PlatformScreen::destroyWindows()
+ {
+     //if a ScreenWindow associated with this screen, kill it
+@@ -312,7 +348,16 @@ void PlatformScreen::setMirDisplayConfiguration(const mir::graphics::DisplayConf
+     // Check for Screen geometry change
+     if (m_geometry != oldGeometry) {
+         if (notify) {
++            const auto native = nativeOrientationOf(m_geometry);
++            const bool turned = native != m_nativeOrientation;
++            m_nativeOrientation = native;
+             QWindowSystemInterface::handleScreenGeometryChange(this->screen(), m_geometry, m_geometry);
++            if (turned && internalDisplay()) {
++                // Another built-in panel: the same pose now means another orientation.
++                m_currentOrientation = native;
++                updateOrientation(m_lastReading);
++                QWindowSystemInterface::handleScreenOrientationChange(this->screen(), m_currentOrientation);
++            }
+         }
+ 
+         Q_FOREACH (ScreenPlatformWindow* window, m_screenWindows) {
+@@ -338,6 +383,9 @@ void PlatformScreen::setMirDisplayConfiguration(const mir::graphics::DisplayConf
+     // as there is no convenient way to emit signals for those custom properties on a QScreen
+     m_devicePixelRatio = 1.0; //qCeil(m_scale); // FIXME: I need to announce this changing, probably by delete/recreate Screen
+ 
++    if (notify && !scaleIsDecided(screen))
++        return;
++
+     auto formFactor = static_cast<qtmir::FormFactor>(screen.form_factor);
+     if (m_formFactor != formFactor) {
+         m_formFactor = formFactor;
+@@ -353,7 +401,21 @@ void PlatformScreen::setMirDisplayConfiguration(const mir::graphics::DisplayConf
+ void PlatformScreen::customEvent(QEvent* event)
+ {
+     OrientationReadingEvent* oReadingEvent = static_cast<OrientationReadingEvent*>(event);
+-    switch (oReadingEvent->m_orientation) {
++    event->accept();
++    if (!updateOrientation(oReadingEvent->m_orientation)) {
++        WARNING_MSG_SENSORS << "() - unknown orientation.";
++        return;
++    }
++    m_lastReading = oReadingEvent->m_orientation;
++
++    // Raise the event signal so that client apps know the orientation changed
++    QWindowSystemInterface::handleScreenOrientationChange(screen(), m_currentOrientation);
++    DEBUG_MSG_SENSORS << "() - new orientation=" << m_currentOrientation;
++}
++
++bool PlatformScreen::updateOrientation(QOrientationReading::Orientation reading)
++{
++    switch (readingForPanel(reading, m_nativeOrientation)) {
+         case QOrientationReading::LeftUp: {
+             m_currentOrientation = (m_nativeOrientation == Qt::LandscapeOrientation) ?
+                         Qt::InvertedPortraitOrientation : Qt::LandscapeOrientation;
+@@ -374,17 +436,10 @@ void PlatformScreen::customEvent(QEvent* event)
+                         Qt::InvertedLandscapeOrientation : Qt::InvertedPortraitOrientation;
+             break;
+         }
+-        default: {
+-            WARNING_MSG_SENSORS << "() - unknown orientation.";
+-            event->accept();
+-            return;
+-        }
++        default:
++            return false;
+     }
+-
+-    // Raise the event signal so that client apps know the orientation changed
+-    QWindowSystemInterface::handleScreenOrientationChange(screen(), m_currentOrientation);
+-    event->accept();
+-    DEBUG_MSG_SENSORS << "() - new orientation=" << m_currentOrientation;
++    return true;
+ }
+ 
+ void PlatformScreen::onOrientationReadingChanged(QOrientationReading::Orientation orientation)
+diff --git a/src/platforms/mirserver/platformscreen.h b/src/platforms/mirserver/platformscreen.h
+index 8e65d926..1c57b7aa 100644
+--- a/src/platforms/mirserver/platformscreen.h
++++ b/src/platforms/mirserver/platformscreen.h
+@@ -115,6 +115,8 @@ protected:
+     void addWindow(ScreenPlatformWindow *window);
+     void removeWindow(ScreenPlatformWindow *window);
+ 
++    static bool isBuiltIn(const mir::graphics::DisplayConfigurationOutput &output);
++    static bool scaleIsDecided(const mir::graphics::DisplayConfigurationOutput &output);
+     void setMirDisplayConfiguration(const mir::graphics::DisplayConfigurationOutput &, bool notify = true);
+     void setMirDisplayBuffer(mir::graphics::DisplayBuffer *, mir::graphics::DisplaySyncGroup *);
+     void swapBuffers();
+@@ -123,6 +125,7 @@ protected:
+ 
+ private:
+     bool internalDisplay() const;
++    bool updateOrientation(QOrientationReading::Orientation reading);
+ 
+     bool m_used;
+     QRect m_geometry;
+@@ -146,6 +149,7 @@ private:
+ 
+     Qt::ScreenOrientation m_nativeOrientation;
+     Qt::ScreenOrientation m_currentOrientation;
++    QOrientationReading::Orientation m_lastReading{QOrientationReading::Undefined};
+ 
+     QVector<ScreenPlatformWindow*> m_screenWindows;
+ 
+diff --git a/src/platforms/mirserver/screensmodel.cpp b/src/platforms/mirserver/screensmodel.cpp
+index 4d1b94aa..16857abf 100644
+--- a/src/platforms/mirserver/screensmodel.cpp
++++ b/src/platforms/mirserver/screensmodel.cpp
+@@ -258,7 +258,11 @@ bool ScreensModel::canUpdateExistingScreen(const PlatformScreen *screen, const m
+     // create new Screen with new properties.
+     bool canUpdateExisting = true;
+ 
+-    if (!qFuzzyCompare(screen->scale(), output.scale)) {
++    qCDebug(QTMIR_SCREENS) << "screen scale" << screen->scale() << "output scale" << output.scale
++                           << "form factor" << output.form_factor << "type" << static_cast<int>(output.type);
++    // A built-in panel is always updated in place. On a foldable, another panel may take over, and
++    // replacing the Screen would make the shell start over.
++    if (!PlatformScreen::isBuiltIn(output) && !qFuzzyCompare(screen->scale(), output.scale)) {
+         canUpdateExisting = false;
+     }
+ 

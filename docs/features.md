@@ -131,10 +131,10 @@ Evidence is what stock Android exposes on the phone. It shows the hardware is th
 | Feature | Status | Evidence on the phone |
 |---|---|---|
 | Inner display | works | 2232x2484, up to 120 Hz |
-| Cover display | todo (switched off at start; the system uses the inner display only) | 1080x2520; modes up to 165 Hz seen, assignment to panel to confirm |
-| Switching displays on fold and unfold | partial (simulated: folding turns the inner display off and unfolding turns it on) | Android device states; `MotFlip_LID` |
+| Cover display | partial (simulated fold: picture, touch, brightness, upright rotation, 120 Hz; not seen by eye) | 1080x2520; also has a 165 Hz mode, not used |
+| Switching displays on fold and unfold | partial (simulated: the picture moves to the other display and apps stay open, 50 of 50 cycles; needs a real fold) | Android device states; `MotFlip_LID` |
 | Hinge angle and postures | todo | `Hinge Angle` sensor |
-| High and variable refresh rate | partial (inner display fixed at 120 Hz: an animation in an app draws 120 frames per second; an idle display draws only a few. The rate does not adapt; power use not measured) | 24, 30, 60, 90, 120 and 165 Hz modes listed |
+| High and variable refresh rate | partial (both displays fixed at 120 Hz: an animation in an app draws 120 frames per second; an idle display draws only a few. The rate does not adapt; power use not measured) | 24, 30, 60, 90, 120 and 165 Hz modes listed |
 | HDR | todo | HDR types reported by the display |
 | Pen: position and pressure | partial (position works as a finger with a simulated pen; not tried with a real one, off until then: `sudo touch /userdata/.blanc-pen`. Pressure is dropped) | stylus input device, 4096 pressure levels |
 | Pen: tilt | todo | stylus input device, -90 to 90 on both axes |

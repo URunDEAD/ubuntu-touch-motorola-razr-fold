@@ -1,9 +1,9 @@
 [package]
-name = "hwc-inner-only"
+name = "panel-switch"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "Preload library: the compositor uses the inner display only"
+description = "Preload library: the compositor uses the inner display, or the cover display while the phone is folded"
 
 [lib]
 crate-type = ["cdylib"]

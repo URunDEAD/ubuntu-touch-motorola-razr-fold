@@ -17,7 +17,7 @@ Small is days, medium is weeks, large is months, for one person.
 | Fixed 120 Hz | Done: set through the vendor's display service before the compositor starts | |
 | Wired monitor | Output unconfirmed | small to medium |
 | Pen as a finger | Helper written, checked with a simulated pen; needs a real one | |
-| Display handover on fold | Display, touch and shell changes | medium to large |
+| Display handover on fold | Done, checked with a simulated hinge; needs a real fold | |
 | Selfie, ultrawide and telephoto cameras | Fold state and hidden camera ids | medium to large |
 | Always-on display | Only the lowest layer supports it | medium |
 | Pen pressure, tilt, hover in apps | No tablet support in Mir | large |

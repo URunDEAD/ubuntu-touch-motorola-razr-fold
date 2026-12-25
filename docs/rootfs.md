@@ -14,7 +14,7 @@ tested from memory too, including a second start; it has never been written to t
 | `vndservicemanager` | UBports' build. The stock one aborts when SELinux is off |
 | Phone-specific files | [`overlay/system`](../overlay/system), copied to `/` |
 | `blanc-boot` | [Rust helper](../rootfs/blanc-boot): write guard, Android mounts, USB network, first clock offset |
-| `hwc-inner-only` | [Rust library](../rootfs/hwc-inner-only): shows the compositor only the inner display and switches the cover display off |
+| `panel-switch` | [Rust library](../rootfs/panel-switch): switches the cover display off at start, then tells the compositor which display to use when the phone is folded |
 | `absent-services` | [Rust program](../rootfs/absent-services): answers for Android services the drivers wait for |
 | `display-rate` | [Rust program](../rootfs/display-rate): sets the inner display to 120 Hz before the compositor starts |
 | `input` | [Rust program](../rootfs/input): passes the pen on as touch (off until tried with a real pen), and a double tap as the wake-up key |
@@ -79,6 +79,9 @@ data are kept on `userdata`.
   also restarts an installed system into the bootloader after 20 minutes unless `/run/blanc-keep` exists. A kernel panic still restarts normally.
 - *Step 2, also `boot`:* the phone starts Ubuntu Touch by itself. The way back then also needs the stock `boot` image.
 
+**Updating an installed system.** `tools/update-ubuntu <ubuntu.img>` replaces the system image over USB and keeps `/home`, settings and Android's
+data. It checks the copy on the phone before using it, and keeps the previous image as `ubuntu.img.old`.
+
 **Trial of route B.** `TRIAL=1 tools/ram-boot-ubuntu ...` sends `userdata.img` and runs it like an installed system, from memory. Files, network
 profiles, host keys and the machine id survived a second start from the same filesystem.
 
@@ -133,9 +136,9 @@ To allow a partition, list its name in `/usr/share/blanc/write-allow` in the ove
 
 ## Display, sensors, Bluetooth, sound
 
-- Inner display only. Grid unit **21** (stock density 420 / 160 x 8), about 106 x 118 units. 18 shows more, 24 is larger.
+- One display at a time, see [Folding](#folding). Grid unit **21** (stock density 420 / 160 x 8), about 106 x 118 units. 18 shows more, 24 is larger.
   The cover display has the same density, so 21 fits it too.
-- Cover touch, both pens and the helper touchpads are hidden from libinput for now (`71-blanc.rules`).
+- The pens' raw devices and the helper touchpads are hidden from libinput (`71-blanc.rules`).
 - Sensors and vibration wait for the vendor services `vendor.sensors-hal-multihal` and `vendor.qti.vibrator`.
 - Bluetooth needs `hci_vhci.ko` from our kernel build: pass it as `HCI_VHCI=`.
 - Sound: the stock HAL is AIDL only. The newer UBports modules support that, with [a fix for recording](../rootfs/patches/README.md). The HAL
@@ -219,6 +222,25 @@ The inner panel is mounted sideways: its left edge is the phone's top. Android h
 A test touchscreen must use the real one's name and axes (0-35711 by 0-39743), or it does not show such an error. Holding the phone
 upright can be simulated while it lies face up with the accelerometer matrix `0,0,-1,1,0,0,0,-1,0`.
 Not checked: compass direction, the camera picture by eye, gyroscope (sensorfw has no setting for it).
+
+## Folding
+
+The picture moves to the display that can be seen, and the open apps keep running. Checked with a simulated hinge switch only: 50 cycles
+from memory and 10 on the installed system without a fault, other display lit after about 0.4 s, touch, brightness, upright picture,
+screen off and on, and sleep while folded.
+
+1. `panel-switch`, loaded into the system compositor, watches the hinge switch `MotFlip_LID` and announces the cover or the inner display to Mir
+   as *the* primary display. While the screen is off it waits until the screen comes on, because Mir lights a display that is announced.
+   After each change it waits 1.5 s: if a second change arrives while the shell applies the first, Mir can ignore all later ones.
+2. [A patch](../rootfs/patches/mir-android2-panel-switch.patch) for Mir's Android platform takes the old display out of use and rebuilds the
+   drawing surface in the new size. It also accepts composer changes; before, one such request ended the display server.
+3. [A patch](../rootfs/patches/qtmir-foldable-panels.patch) for qtmir resizes the shell's screen instead of replacing it. Replacing it started a
+   second shell and could end the first. The code is in the package `libqt5mir1server1`, not in the plugin package.
+4. The cover is mounted upright, the inner display sideways, and there is one motion sensor. `QTMIR_SENSOR_AXES=landscape` turns its readings by
+   a quarter while the cover is in use. Only the upright position was checked on the cover.
+5. `IgnoreLid=true` for UPower: otherwise repowerd switches the screen off when the phone is folded.
+6. `blanc-input backlight` copies the brightness to the cover, and `blanc-input wake` switches the screen on when the phone is opened.
+7. `blanc-cover-rate.service` sets the cover to 120 Hz. This works only after the compositor has registered with the driver.
 
 ## Double tap to wake
 

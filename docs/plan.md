@@ -17,7 +17,7 @@ Stock `vendor_boot`, `dtbo`, `vendor` and the vendor modules stay as shipped.
 Each needs its check to pass before the next one starts.
 
 Done: 0a (package 80-3 only; the phone has since updated to 123-2), 0b, 0c, 1a, 1b, 2, 3, 4. Steps 5, 6 and 7 were done **from memory** first. Step 4 was
-approved by the owner and done on 2026-12-25: only `userdata` was written, two starts, data kept. Step 8 is in progress.
+approved by the owner and done on 2026-12-25: only `userdata` was written, two starts, data kept. Step 8 is in progress. Step 9: 50 simulated fold cycles passed.
 
 | # | Step | Passes when | Writes to the phone |
 |---|---|---|---|
