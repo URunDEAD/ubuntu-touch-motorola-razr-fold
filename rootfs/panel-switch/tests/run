@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds this library for the computer and checks its pen part. usage: tests/run
+# Builds this library for the computer and checks its pen and display parts. usage: tests/run
 set -euo pipefail
 cd "$(dirname "$0")/.."; t=$(mktemp -d); trap 'rm -r "$t"' EXIT
 cargo build --release -q --target x86_64-unknown-linux-gnu
@@ -8,3 +8,8 @@ gcc -fno-builtin -Wl,--export-dynamic -o "$t/pen" tests/pen.c -ldl
 # LD_PRELOAD takes no path with a space.
 cp target/x86_64-unknown-linux-gnu/release/libpanel_switch.so "$t/"
 LD_LIBRARY_PATH="$t" LD_PRELOAD="$t/libpanel_switch.so" "$t/pen"
+gcc -shared -fPIC -DFAKE_HWC2 -o "$t/libhwc2.so.1" tests/displays.c
+gcc -Wl,--export-dynamic -o "$t/displays" tests/displays.c -ldl
+export LD_LIBRARY_PATH="$t"
+LD_PRELOAD="$t/libpanel_switch.so" "$t/displays"
+MONITOR_FIRST=1 LD_PRELOAD="$t/libpanel_switch.so" "$t/displays"

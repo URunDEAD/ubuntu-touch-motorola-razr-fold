@@ -80,7 +80,7 @@ part named in the row was measured and the rest was not.
 
 | Feature | Status |
 |---|---|
-| Bluetooth | partial (paired with another phone, which plays its music through this one; headphones and other accessories not tested) |
+| Bluetooth | works (tried by hand; paired, music from another phone comes in and plays) |
 | Flight mode | works (Wi-Fi, Bluetooth and both modems go off and come back) |
 | Hotspot | partial (starts and has an address; no device has joined) |
 | NFC | partial (service and chip run; no tag tested) |
@@ -91,10 +91,10 @@ part named in the row was measured and the rest was not.
 | Feature | Status |
 |---|---|
 | Automatic brightness | partial (dims in a dark room; more light not tested) |
-| Fingerprint reader | partial (service and driver talk to each other; no finger enrolled) |
+| Fingerprint reader | partial (enrolling failed when tried by hand. Likely cause: nobody made the common key for the security chip's password and fingerprint programs; `blanc-shared-secret` now does, not tried yet) |
 | GPS | works (position after about 10 s, accurate to 4 m; satellite data was fresh, a cold start is untested) |
 | Proximity | partial (sensor delivers values; not tested in a call) |
-| Rotation | partial (upright, upside down and flat checked by simulating the sensor; not turned by hand yet. After a start lying flat, the picture stays sideways until the phone is lifted) |
+| Rotation | works (turned by hand). After a start lying flat, the picture stays sideways until the phone is lifted |
 | Touchscreen | works on the inner display (setup and apps used by hand); cover display only with injected touches |
 | Double touch to wake | partial (works with a simulated double tap; not tried with a finger, or while the phone sleeps). Off by default: Settings, Gestures |
 
@@ -115,7 +115,7 @@ part named in the row was measured and the rest was not.
 | MTP access | works (200 MB copied both ways without a difference, about 20 MB/s). No access while locked, tested with a client that asks directly |
 | Internet over USB for the computer | partial (works with a simulated network; off by default; not tried with Wi-Fi or a SIM) |
 | ADB access | works, off by default (60 MB both ways without a difference; a computer needs permission on the phone, the dialog there is not tested) |
-| Wired external monitor | todo (DisplayPort over USB-C, connector `DP-1` present) |
+| Wired external monitor | partial (a monitor on a USB-C dock stayed dark, because monitors were not passed on to the display server. They are now; tested on the computer with a simulated composer, not on a monitor) |
 
 ### Not on the list, but tested
 
@@ -132,8 +132,8 @@ Evidence is what stock Android exposes on the phone. It shows the hardware is th
 | Feature | Status | Evidence on the phone |
 |---|---|---|
 | Inner display | works | 2232x2484, up to 120 Hz |
-| Cover display | partial (simulated fold: picture, touch, brightness, upright rotation, 120 Hz; not seen by eye) | 1080x2520; also has a 165 Hz mode, not used |
-| Switching displays on fold and unfold | partial (simulated: the picture moves to the other display and apps stay open, 50 of 50 cycles; needs a real fold) | Android device states; `MotFlip_LID` |
+| Cover display | works (folded by hand). Touch, brightness and 120 Hz there were checked by simulation | 1080x2520; also has a 165 Hz mode, not used |
+| Switching displays on fold and unfold | works (folded and unfolded by hand; 50 of 50 simulated cycles before) | Android device states; `MotFlip_LID` |
 | Hinge angle and postures | partial (the angle is available to apps as the sensor `hingesensor` and reads 180 degrees when flat; other angles not tried, no app uses it) | `Hinge Angle` sensor |
 | High and variable refresh rate | partial (both displays fixed at 120 Hz: an animation in an app draws 120 frames per second; an idle display draws only a few. The rate does not adapt; power use not measured) | 24, 30, 60, 90, 120 and 165 Hz modes listed |
 | HDR | todo | HDR types reported by the display |
@@ -143,8 +143,8 @@ Evidence is what stock Android exposes on the phone. It shows the hardware is th
 | Pen: button | todo | one button documented; the driver declares three codes |
 | Pen on the cover display | todo | second stylus device; Motorola documents pen support on both displays |
 | Touch strip or touchpad mode | todo | `moto_foldable_touchpad`; purpose to confirm |
-| All rear and front cameras | partial | Main, ultrawide, telephoto and both front cameras take photos through Ubuntu Touch's camera interface. The camera app by itself reaches only the first camera of each side; a patch adds a button for the ultrawide and the second front camera. The patched app's files load, but the button was not tried yet. The pictures were not looked at |
-| Fingerprint reader | partial (service and driver talk to each other; no finger enrolled) | in the power key |
+| All rear and front cameras | partial | Main, ultrawide, telephoto and both front cameras take photos through Ubuntu Touch's camera interface. The camera app by itself reaches only the first camera of each side; a patch adds a button for the ultrawide and the second front camera. The patched app's files load, but the button was not tried yet. The camera app itself was tried by hand and works |
+| Fingerprint reader | partial (enrolling failed when tried by hand. Likely cause: nobody made the common key for the security chip's password and fingerprint programs; `blanc-shared-secret` now does, not tried yet) | in the power key |
 | Face unlock | todo | face HAL and feature flag |
 | eSIM | todo | eUICC feature flags |
 | 5G | todo | to confirm |

@@ -17,6 +17,9 @@
 //! Mir switches a display on when it is announced. So while the screen is off, the change waits until
 //! the screen is switched on; otherwise a folded phone in a pocket would light its cover display.
 //!
+//! A monitor on the USB port is announced to Mir as its external display, from the same thread and for
+//! the same reason. Mir knows one such display, so a second monitor stays dark.
+//!
 //! It also tells Mir how hard the pen is pressed, see `pen.rs`.
 #![no_std]
 
@@ -24,6 +27,9 @@ mod pen;
 
 use core::ffi::{c_char, c_int, c_ulong, c_void};
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU64, Ordering};
+
+/// Width and height of the cover display. The composer's numbers do not say which display is which.
+const COVER_SIZE: (i32, i32) = (1080, 2520);
 
 /// The composer's id for the inner display.
 const INNER: u64 = 0;
@@ -79,6 +85,8 @@ extern "C" {
     fn write(fd: c_int, buffer: *const u8, size: usize) -> isize;
     fn close(fd: c_int) -> c_int;
     fn eventfd(initial: u32, flags: c_int) -> c_int;
+    fn pipe2(fds: *mut c_int, flags: c_int) -> c_int;
+    fn free(p: *mut c_void);
     fn poll(fds: *mut PollFd, count: c_ulong, timeout_ms: c_int) -> c_int;
     fn pthread_create(t: *mut usize, attr: *const c_void, f: extern "C" fn(*mut c_void) -> *mut c_void, arg: *mut c_void) -> c_int;
     fn pthread_detach(t: usize) -> c_int;
@@ -99,6 +107,13 @@ static MIR_ON_HOTPLUG: AtomicPtr<c_void> = AtomicPtr::new(core::ptr::null_mut())
 static DEVICE: AtomicPtr<c_void> = AtomicPtr::new(core::ptr::null_mut());
 /// The cover display, once it has been announced.
 static COVER: AtomicU64 = AtomicU64::new(NONE);
+/// The monitor that Mir knows about.
+static MONITOR: AtomicU64 = AtomicU64::new(NONE);
+/// Where the composer's announcements wait for the display thread, and whether that thread runs.
+static NEWS: AtomicI32 = AtomicI32::new(-1);
+static STARTED: AtomicBool = AtomicBool::new(false);
+/// Taken while Mir works on a change of displays.
+static CHANGING: AtomicBool = AtomicBool::new(false);
 /// Whether Mir has its display switched on, and an eventfd that tells the hinge thread about it.
 static SCREEN_ON: AtomicBool = AtomicBool::new(false);
 static TURNED_ON: AtomicI32 = AtomicI32::new(-1);
@@ -106,26 +121,131 @@ static LISTENER: AtomicPtr<Listener> = AtomicPtr::new(core::ptr::null_mut());
 
 unsafe extern "C" fn on_hotplug(l: *mut Listener, seq: i32, display: u64, connected: bool, primary: bool) {
     let mir = MIR_ON_HOTPLUG.load(Ordering::Acquire);
-    if display == INNER && !mir.is_null() {
+    if mir.is_null() {
+        return;
+    }
+    if display == INNER {
         core::mem::transmute::<*mut c_void, OnHotplug>(mir)(l, seq, display, connected, primary);
-    } else if display != INNER && connected && COVER.compare_exchange(NONE, display, Ordering::AcqRel, Ordering::Acquire).is_ok() {
-        let mut t = 0;
-        if pthread_create(&mut t, core::ptr::null(), cover_thread, core::ptr::null_mut()) == 0 {
-            pthread_detach(t);
+        return;
+    }
+    if !STARTED.swap(true, Ordering::AcqRel) {
+        let mut ends = [-1; 2];
+        if pipe2(ends.as_mut_ptr(), O_CLOEXEC) != 0 || !spawn(display_thread, ends[0] as usize as *mut c_void) {
+            return;
+        }
+        NEWS.store(ends[1], Ordering::Release);
+    }
+    let news = Announcement { display, connected: connected.into() };
+    // Whole announcements only: a pipe never splits writes this small.
+    write(NEWS.load(Ordering::Acquire), (&raw const news).cast(), size_of::<Announcement>());
+}
+
+#[repr(C)]
+struct Announcement {
+    display: u64,
+    connected: u64,
+}
+
+unsafe fn spawn(f: extern "C" fn(*mut c_void) -> *mut c_void, arg: *mut c_void) -> bool {
+    let mut t = 0;
+    pthread_create(&mut t, core::ptr::null(), f, arg) == 0 && pthread_detach(t) == 0
+}
+
+/// Handles the displays other than the inner one, in the order in which they come and go.
+extern "C" fn display_thread(news: *mut c_void) -> *mut c_void {
+    unsafe {
+        // Let the first announcement return and Mir finish its own setup.
+        usleep(2_000_000);
+        let lib = dlopen(c"libhwc2.so.1".as_ptr(), RTLD_LAZY | RTLD_NOLOAD);
+        let device = DEVICE.load(Ordering::Acquire);
+        if lib.is_null() || device.is_null() {
+            return core::ptr::null_mut();
+        }
+        loop {
+            let mut a = Announcement { display: NONE, connected: 0 };
+            if read(news as usize as c_int, (&raw mut a).cast(), size_of::<Announcement>()) != size_of::<Announcement>() as isize {
+                continue;
+            }
+            // The composer's locks around this announcement.
+            usleep(100_000);
+            handle(lib, device, a.display, a.connected != 0);
         }
     }
 }
 
+unsafe fn handle(lib: *mut c_void, device: *mut c_void, display: u64, connected: bool) {
+    let (cover, monitor) = (COVER.load(Ordering::Acquire), MONITOR.load(Ordering::Acquire));
+    if display == cover {
+        return;
+    }
+    if !connected {
+        if display == monitor {
+            tell_mir(display, false, false);
+            MONITOR.store(NONE, Ordering::Release);
+        }
+        return;
+    }
+    if display == monitor {
+        return;
+    }
+    let size = size_of_display(lib, device, display);
+    if cover == NONE && size == Some(COVER_SIZE) {
+        COVER.store(display, Ordering::Release);
+        spawn(cover_thread, core::ptr::null_mut());
+    } else if monitor == NONE && size.is_some() {
+        MONITOR.store(display, Ordering::Release);
+        tell_mir(display, true, false);
+    }
+}
+
+/// Announces a change to Mir. A change that arrives while the shell still applies the last one can fail,
+/// and Mir then ignores all later ones, so this returns only when that should be over.
+unsafe fn tell_mir(display: u64, connected: bool, primary: bool) {
+    while CHANGING.swap(true, Ordering::AcqRel) {
+        usleep(50_000);
+    }
+    let mir = core::mem::transmute::<*mut c_void, OnHotplug>(MIR_ON_HOTPLUG.load(Ordering::Acquire));
+    mir(LISTENER.load(Ordering::Acquire), 0, display, connected, primary);
+    usleep(SETTLE_US);
+    CHANGING.store(false, Ordering::Release);
+}
+
+/// The size of a display that nobody has used yet.
+unsafe fn size_of_display(lib: *mut c_void, device: *mut c_void, display: u64) -> Option<(i32, i32)> {
+    let f = |name: &core::ffi::CStr| Some(dlsym(lib, name.as_ptr())).filter(|f| !f.is_null());
+    let on_hotplug = core::mem::transmute::<*mut c_void, DeviceOnHotplug>(f(c"hwc2_compat_device_on_hotplug")?);
+    let get_display = core::mem::transmute::<*mut c_void, GetDisplay>(f(c"hwc2_compat_device_get_display_by_id")?);
+    on_hotplug(device, display, true);
+    let d = get_display(device, display);
+    if d.is_null() {
+        return None;
+    }
+    let size = active_config(lib, d).map(|c| (c.width, c.height));
+    // Only the handle; the display itself stays with libhwc2.
+    free(d);
+    size
+}
+
+unsafe fn active_config(lib: *mut c_void, d: *mut c_void) -> Option<DisplayConfig> {
+    let get = dlsym(lib, c"hwc2_compat_display_get_active_config".as_ptr());
+    if get.is_null() {
+        return None;
+    }
+    let c = core::mem::transmute::<*mut c_void, ActiveConfig>(get)(d);
+    if c.is_null() {
+        return None;
+    }
+    let config = c.read();
+    free(c.cast_mut().cast());
+    Some(config)
+}
+
 extern "C" fn cover_thread(_: *mut c_void) -> *mut c_void {
     unsafe {
-        // Let the announcement return and Mir finish its own setup first.
-        usleep(2_000_000);
         let lib = dlopen(c"libhwc2.so.1".as_ptr(), RTLD_LAZY | RTLD_NOLOAD);
-        let (device, cover) = (DEVICE.load(Ordering::Acquire), COVER.load(Ordering::Acquire));
-        if !lib.is_null() && !device.is_null() && cover != NONE {
-            switch_off(lib, device, cover);
-            follow_hinge(cover);
-        }
+        let cover = COVER.load(Ordering::Acquire);
+        switch_off(lib, DEVICE.load(Ordering::Acquire), cover);
+        follow_hinge(cover);
     }
     core::ptr::null_mut()
 }
@@ -178,11 +298,7 @@ unsafe fn follow_hinge(cover: u64) {
             let wanted = if switches[0] & 1 == 1 { cover } else { INNER };
             if wanted != shown && SCREEN_ON.load(Ordering::Acquire) {
                 shown = wanted;
-                let mir = core::mem::transmute::<*mut c_void, OnHotplug>(MIR_ON_HOTPLUG.load(Ordering::Acquire));
-                mir(LISTENER.load(Ordering::Acquire), 0, wanted, true, true);
-                // A change that arrives while the shell still applies the last one can fail, and Mir then
-                // ignores all later ones. The loop reads the hinge again afterwards.
-                usleep(SETTLE_US);
+                tell_mir(wanted, true, true);
                 continue;
             }
             let mut wait = [fd, turned_on].map(|fd| PollFd { fd, events: POLLIN, revents: 0 });
@@ -244,7 +360,6 @@ unsafe fn switch_off(lib: *mut c_void, device: *mut c_void, display: u64) {
 }
 
 unsafe fn draw_black(lib: *mut c_void, d: *mut c_void, layer: *mut c_void) {
-    let config = get!(lib, c"hwc2_compat_display_get_active_config", ActiveConfig);
     let set_type = get!(lib, c"hwc2_compat_layer_set_composition_type", SetInt);
     let set_blend = get!(lib, c"hwc2_compat_layer_set_blend_mode", SetInt);
     let set_color = get!(lib, c"hwc2_compat_layer_set_color", SetColor);
@@ -255,11 +370,7 @@ unsafe fn draw_black(lib: *mut c_void, d: *mut c_void, layer: *mut c_void) {
     let accept = get!(lib, c"hwc2_compat_display_accept_changes", AcceptChanges);
     let present = get!(lib, c"hwc2_compat_display_present", Present);
 
-    let c = config(d);
-    if c.is_null() {
-        return;
-    }
-    let (w, h) = ((*c).width, (*c).height);
+    let Some(DisplayConfig { width: w, height: h, .. }) = active_config(lib, d) else { return };
     set_type(layer, SOLID_COLOR);
     set_blend(layer, BLEND_NONE);
     set_color(layer, OPAQUE_BLACK);
@@ -310,6 +421,10 @@ pub unsafe extern "C" fn hwc2_compat_display_set_power_mode(display: *mut c_void
         abort();
     }
     let result = core::mem::transmute::<*mut c_void, SetPowerMode>(real)(display, mode);
+    let monitor = MONITOR.load(Ordering::Acquire);
+    if monitor != NONE && active_config(lib, display).is_some_and(|c| c.display == monitor) {
+        return result;
+    }
     let on = mode != POWER_OFF;
     if SCREEN_ON.swap(on, Ordering::AcqRel) != on && on {
         // Fails harmlessly before the hinge thread runs; it looks at SCREEN_ON first.

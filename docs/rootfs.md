@@ -16,6 +16,7 @@ tested from memory too, including a second start; it has never been written to t
 | `blanc-boot` | [Rust helper](../rootfs/blanc-boot): write guard, Android mounts, USB network, first clock offset |
 | `panel-switch` | [Rust library](../rootfs/panel-switch): switches the cover display off at start, then tells the compositor which display to use when the phone is folded |
 | `absent-services` | [Rust program](../rootfs/absent-services): answers for Android services the drivers wait for |
+| `shared-secret` | [Rust program](../rootfs/shared-secret): makes the key that the fingerprint reader needs, once per start |
 | `display-rate` | [Rust program](../rootfs/display-rate): sets the inner display to 120 Hz before the compositor starts |
 | `input` | [Rust program](../rootfs/input): passes the pen on as touch (off until tried with a real pen), and a double tap as the wake-up key |
 | `connectivity-native` | [Rust library](../rootfs/connectivity-native): stand-in the modem's network daemon is linked against |
@@ -182,6 +183,13 @@ To allow a partition, list its name in `/usr/share/blanc/write-allow` in the ove
   its Android container shows a charging screen instead of starting services. `blanc-init` (`charge.rs`) stops before that: no storage is
   mounted, the screens are switched off, the light is red, or green at 100 %. The power key held for a second restarts into Ubuntu Touch, ten seconds without
   a charger switch the phone off. Checked with unit tests only. `blanc.charger blanc.failsafe` on the command line starts the same mode for a test.
+- **Fingerprint.** Storing a finger needs a proof signed by the password program in the security chip. The key for it exists only after someone
+  has called `ISharedSecret`, which Android's `keystore2` does at every start. `blanc-shared-secret` does it here, then restarts the
+  fingerprint driver, which Android starts after this step. Not tried yet.
+- **External monitor.** `panel-switch` tells the cover from a monitor by its size (1080x2520) and announces a monitor to Mir as the external
+  display, from a thread of its own, because the composer holds a lock while it announces. The Mir patch adds what a display that comes and goes
+  needs: a lock around the list of displays, no stop when the composer refuses a picture for a pulled monitor, and a time limit
+  for its last picture. One monitor at a time. Test on the computer: `rootfs/panel-switch/tests/run`.
 - **Pen pressure.** Mir asks for it through a function that only Ubuntu's old libinput had (`libinput_event_touch_get_pressure`), and else
   takes 0.8. `panel-switch`, which is preloaded anyway, brings the function: for the touchscreen `blanc-pen` it reads the pressure from the
   device, for fingers the value stays. The shell and the app's Qt plugin each divide by 1.28, which is evened out, so an app sees 0 to 1. A change of

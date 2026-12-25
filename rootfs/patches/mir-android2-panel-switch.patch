@@ -2,9 +2,10 @@ Base: ubports/development/core/hybris-support/mir-android2-platform, 72f96d2
 Moves the picture to another built-in panel when it is announced as the primary display, and accepts the
 changes that the composer may ask for instead of stopping the display server. Also fixes a deadlock: folding while the screen went on or off could freeze the display
 for good, because DisplayGroup held its lock while calling the compositor.
+Makes an external display safe that is plugged in and pulled out while the compositor draws.
 
 diff --git a/src/platforms/android/server/display.cpp b/src/platforms/android/server/display.cpp
-index 14b91c5..84f95aa 100644
+index 14b91c5..afc16d9 100644
 --- a/src/platforms/android/server/display.cpp
 +++ b/src/platforms/android/server/display.cpp
 @@ -165,6 +165,7 @@ mga::Display::Display(
@@ -27,13 +28,15 @@ index 14b91c5..84f95aa 100644
  mga::Display::~Display() noexcept
  {
      set_powermode_all_displays(*hwc_config, config, mir_power_mode_off);
-@@ -223,8 +229,12 @@ void mga::Display::update_configuration(std::lock_guard<std::mutex> const&) cons
+@@ -223,8 +229,14 @@ void mga::Display::update_configuration(std::lock_guard<std::mutex> const&) cons
          else
              config.external().power_mode = mir_power_mode_off;
  
 +        //The hardware does not know the scale. Losing it would make the shell replace its screen.
 +        auto primary_config = hwc_config->active_config_for(mga::DisplayName::primary);
 +        primary_config.scale = config.primary().scale;
++        if (external_config.connected && config.external().connected)
++            external_config.scale = config.external().scale;
 +
          config = mga::DisplayConfiguration(
 -            hwc_config->active_config_for(mga::DisplayName::primary),
@@ -41,7 +44,7 @@ index 14b91c5..84f95aa 100644
              config.primary().power_mode,
              std::move(external_config),
              config.external().power_mode,
-@@ -359,13 +369,13 @@ bool mga::Display::apply_if_configuration_preserves_display_buffers(
+@@ -359,13 +371,13 @@ bool mga::Display::apply_if_configuration_preserves_display_buffers(
       * We never invalidate display buffers based on the configuration to apply.
       *
       * The only way we invalidate a display buffer is if we detect that a display has
@@ -57,7 +60,7 @@ index 14b91c5..84f95aa 100644
          mir::log_info("does not invalidate display buffers");
          configure_locked(conf, lock);
          return true;
-@@ -383,6 +393,26 @@ void mga::Display::configure_locked(
+@@ -383,6 +395,26 @@ void mga::Display::configure_locked(
      if (!new_configuration.valid())
          BOOST_THROW_EXCEPTION(std::logic_error("Invalid or inconsistent display configuration"));
  
@@ -84,7 +87,7 @@ index 14b91c5..84f95aa 100644
      if ((config.external().connected) && !displays.display_present(mga::DisplayName::external))
          displays.add(
              mga::DisplayName::external,
-@@ -414,7 +444,8 @@ void mga::Display::configure_locked(
+@@ -414,7 +446,8 @@ void mga::Display::configure_locked(
              if (config.primary().id == output.id)
              {
                  power_mode(mga::DisplayName::primary, *hwc_config, config.primary(), output.power_mode);
@@ -232,15 +235,31 @@ index 5b4d7ea..6c03ec8 100644
  protected:
      HwcWrapper() = default;
 diff --git a/src/platforms/android/server/real_hwc2_wrapper.cpp b/src/platforms/android/server/real_hwc2_wrapper.cpp
-index 139800e..364425c 100644
+index 139800e..a1bb439 100644
 --- a/src/platforms/android/server/real_hwc2_wrapper.cpp
 +++ b/src/platforms/android/server/real_hwc2_wrapper.cpp
-@@ -179,6 +179,72 @@ mga::RealHwc2Wrapper::~RealHwc2Wrapper()
+@@ -95,7 +95,7 @@ static void vsync_hook(HWC2EventListener* listener, int32_t sequenceId, hwc2_dis
+         // on various devices confirms this is the case...
+         mg::Frame::Timestamp hwc_time{CLOCK_MONOTONIC,
+                                       std::chrono::nanoseconds{timestamp}};
+-        callbacks->self->vsync(display_name(display), hwc_time);
++        callbacks->self->vsync(callbacks->self->name_of(display), hwc_time);
+     }
+ }
+ 
+@@ -179,9 +179,84 @@ mga::RealHwc2Wrapper::~RealHwc2Wrapper()
      hwc_callbacks.self = nullptr;
  }
  
++//The composer's numbers say nothing about a display's role: another panel of the phone has a number of its own too.
++mga::DisplayName mga::RealHwc2Wrapper::name_of(hwc2_display_t display) const noexcept
++{
++    return display == external_display.load() ? DisplayName::external : DisplayName::primary;
++}
++
 +mga::HWC2DisplayConfig_ptr mga::RealHwc2Wrapper::active_config(DisplayName display_name) const
 +{
++    std::lock_guard<std::recursive_mutex> displays_guard(displays_lock);
 +    std::lock_guard<std::mutex> lk(panel_lock);
 +    if (display_name == DisplayName::primary && next_primary)
 +        return HWC2DisplayConfig_ptr(hwc2_compat_display_get_active_config(next_primary.get()));
@@ -281,6 +300,7 @@ index 139800e..364425c 100644
 +
 +void mga::RealHwc2Wrapper::switch_primary()
 +{
++    std::lock_guard<std::recursive_mutex> displays_guard(displays_lock);
 +    std::lock_guard<std::mutex> lk(panel_lock);
 +    if (!next_primary)
 +        return;
@@ -308,7 +328,24 @@ index 139800e..364425c 100644
  void mga::RealHwc2Wrapper::prepare(
      std::list<DisplayContents> const& contents) const
  {
-@@ -237,12 +303,10 @@ void mga::RealHwc2Wrapper::prepare(
++    std::lock_guard<std::recursive_mutex> displays_guard(displays_lock);
+     //report->report_list_submitted_to_prepare(hwc1_displays);
+     for (auto content : contents) {
+         auto display_id = as_hwc_display(content.name);
+@@ -230,6 +305,12 @@ void mga::RealHwc2Wrapper::prepare(
+ 
+             auto error = hwc2_compat_display_validate(hwc2_display, &num_types, &num_requests);
+ 
++            // A monitor that was just pulled is no reason to stop. Its removal is on the way.
++            if (display_id == HWC_DISPLAY_EXTERNAL && error != HWC2_ERROR_NONE && error != HWC2_ERROR_HAS_CHANGES) {
++                mir::log_warning("prepare: validate failed for the external display: %s", getErrorName(error));
++                continue;
++            }
++
+             if (error != HWC2_ERROR_NONE && error != HWC2_ERROR_HAS_CHANGES) {
+                 std::stringstream ss;
+                 ss << "prepare: validate failed for display with id" << display_id << ": " << ::getErrorName(error);
+@@ -237,15 +318,13 @@ void mga::RealHwc2Wrapper::prepare(
                  return;
              }
  
@@ -324,8 +361,20 @@ index 139800e..364425c 100644
 +                mir::log_info("composer changes %u layer types and has %u requests for display %d", num_types, num_requests, static_cast<int>(display_id));
  
              error = hwc2_compat_display_accept_changes(hwc2_display);
-             if (error != HWC2_ERROR_NONE) {
-@@ -304,6 +368,8 @@ void mga::RealHwc2Wrapper::set(
+-            if (error != HWC2_ERROR_NONE) {
++            if (error != HWC2_ERROR_NONE && display_id != HWC_DISPLAY_EXTERNAL) {
+                 std::stringstream ss;
+                 ss << "prepare: acceptChanges failed: " << ::getErrorName(error);
+                 BOOST_THROW_EXCEPTION(std::runtime_error(ss.str()));
+@@ -259,6 +338,7 @@ void mga::RealHwc2Wrapper::prepare(
+ void mga::RealHwc2Wrapper::set(
+     std::list<DisplayContents> const& contents) const
+ {
++    std::lock_guard<std::recursive_mutex> displays_guard(displays_lock);
+    // report->report_set_list(hwc1_displays);
+     std::unordered_map<int, std::shared_ptr<mg::Buffer>> next_client_target_buffers;
+ 
+@@ -304,6 +384,8 @@ void mga::RealHwc2Wrapper::set(
              uint32_t num_requests = 0;
              uint32_t num_types = 0;
              hwc2_compat_display_validate(hwc2_display, &num_types, &num_requests);
@@ -334,39 +383,126 @@ index 139800e..364425c 100644
  
              if (auto rc = hwc2_compat_display_present(hwc2_display, &presentFence)) {
                  // Do not throw an exception in this case as it occasionaly fails on
-@@ -409,12 +475,18 @@ void mga::RealHwc2Wrapper::vsync(DisplayName name, mg::Frame::Timestamp timestam
+@@ -323,7 +405,8 @@ void mga::RealHwc2Wrapper::set(
+             // FIXME: is needed at all?
+             auto _last_present_fence = last_present_fence[display_id];
+             if (_last_present_fence != -1) {
+-                sync_wait(_last_present_fence, -1);
++                // Nobody promises that the last picture on a pulled monitor is ever finished.
++                sync_wait(_last_present_fence, display_id == HWC_DISPLAY_EXTERNAL ? 100 : -1);
+                 close(_last_present_fence);
+                 last_present_fence[display_id] = -1;
+             }
+@@ -351,14 +434,20 @@ void mga::RealHwc2Wrapper::set(
  
- void mga::RealHwc2Wrapper::hotplug(hwc2_display_t disp, bool connected, bool primaryDisplay) noexcept
+ void mga::RealHwc2Wrapper::vsync_signal_on(DisplayName display_name) const
+ {
++    std::lock_guard<std::recursive_mutex> displays_guard(displays_lock);
+     auto hwc2_display = hwc2_displays[as_hwc_display(display_name)].get();
++    if (!hwc2_display)
++        return;
+     hwc2_compat_display_set_vsync_enabled(hwc2_display, HWC2_VSYNC_ENABLE);
+     report->report_vsync_on();
+ }
+ 
+ void mga::RealHwc2Wrapper::vsync_signal_off(DisplayName display_name) const
+ {
++    std::lock_guard<std::recursive_mutex> displays_guard(displays_lock);
+     auto hwc2_display = hwc2_displays[as_hwc_display(display_name)].get();
++    if (!hwc2_display)
++        return;
+     hwc2_compat_display_set_vsync_enabled(hwc2_display, HWC2_VSYNC_DISABLE);
+     report->report_vsync_off();
+ }
+@@ -407,14 +496,34 @@ void mga::RealHwc2Wrapper::vsync(DisplayName name, mg::Frame::Timestamp timestam
+     }
+ }
+ 
+-void mga::RealHwc2Wrapper::hotplug(hwc2_display_t disp, bool connected, bool primaryDisplay) noexcept
++void mga::RealHwc2Wrapper::forget_fence(int display_id) noexcept
  {
 -    // Make sure to register the hotplug before triggering updates
 -    hwc2_compat_device_on_hotplug(hwc2_device, disp, connected);
--
++    auto const it = last_present_fence.find(display_id);
++    if (it != last_present_fence.end() && it->second != -1)
++        close(it->second);
++    last_present_fence[display_id] = -1;
++}
+ 
++void mga::RealHwc2Wrapper::hotplug(hwc2_display_t disp, bool connected, bool primaryDisplay) noexcept
++{
      int display_id = primaryDisplay ? HWC_DISPLAY_PRIMARY : HWC_DISPLAY_EXTERNAL;
 +    // A second primary display is another panel of the same phone taking over. The compositor may be using the
 +    // current one, so only note it here. switch_primary() does the rest.
 +    bool const panel_change = primaryDisplay && connected && is_plugged[HWC_DISPLAY_PRIMARY].load();
+ 
+-    if (connected) {
++    std::unique_lock<std::recursive_mutex> displays_guard(displays_lock, std::defer_lock);
++    if (!panel_change)
++        displays_guard.lock();
++    if (!primaryDisplay)
++        external_display.store(connected ? disp : ~hwc2_display_t{0});
 +
 +    // Make sure to register the hotplug before triggering updates
 +    if (!panel_change)
 +        hwc2_compat_device_on_hotplug(hwc2_device, disp, connected);
- 
--    if (connected) {
++
 +    if (panel_change) {
 +        request_primary(disp);
 +    } else if (connected) {
          if (auto new_display = hwc2_compat_device_get_display_by_id(hwc2_device, disp)) {
              mir::log_warning("hotplug: Adding display %" PRIu64 " with id %i", disp, display_id);
  
-@@ -428,6 +500,8 @@ void mga::RealHwc2Wrapper::hotplug(hwc2_display_t disp, bool connected, bool pri
+@@ -428,7 +537,9 @@ void mga::RealHwc2Wrapper::hotplug(hwc2_display_t disp, bool connected, bool pri
              deleter.hwc2_device = hwc2_device;
  
              hwc2_displays[display_id] = hwc2_compat_display_ptr(new_display, deleter);
+-            last_present_fence[display_id] = -1;
 +            if (primaryDisplay)
 +                primary_panel = disp;
-             last_present_fence[display_id] = -1;
++            forget_fence(display_id);
              active_displays[display_id] = true;
          } else {
-@@ -541,7 +615,7 @@ std::vector<mga::ConfigId> mga::RealHwc2Wrapper::display_configs(DisplayName dis
+             mir::log_warning("hotplug: Something went wrong when trying to get display id!");
+@@ -448,12 +559,16 @@ void mga::RealHwc2Wrapper::hotplug(hwc2_display_t disp, bool connected, bool pri
+             }
+             hwc2_displays[display_id] = nullptr;
+             active_displays[display_id] = false;
++            forget_fence(display_id);
++            onscreen_client_target_buffers.erase(display_id);
+         }
+     }
+ 
+     is_plugged[display_id].store(connected);
++    if (displays_guard.owns_lock())
++        displays_guard.unlock();
+ 
+-    auto name = display_name(disp);
++    auto name = display_name(display_id);
+     std::unique_lock<std::mutex> lk(callback_map_lock);
+     for(auto const& callbacks : callback_map)
+     {
+@@ -471,6 +586,11 @@ void mga::RealHwc2Wrapper::invalidate() noexcept
+ {
+     std::unique_lock<std::mutex> lk(callback_map_lock);
+ 
++    // The composer may be calling from inside a call that the compositor makes, so do not wait for it.
++    std::unique_lock<std::recursive_mutex> displays_guard(displays_lock, std::try_to_lock);
++    if (!displays_guard)
++        return;
++
+     // Depending on the device and its drivers it might be beneficial
+     // to either overcommit/backpressure or not.
+     bool missed_a_frame{false};
+@@ -520,6 +640,7 @@ std::vector<mga::ConfigId> mga::RealHwc2Wrapper::display_configs(DisplayName dis
+ {
+     //Check first if display is unplugged, as some hw composers incorrectly report display configurations
+     //when they have already triggered an unplug event.
++    std::lock_guard<std::recursive_mutex> displays_guard(displays_lock);
+     if (!is_plugged[mga::as_hwc_display(display_name)].load())
+         return {};
+ 
+@@ -541,7 +662,7 @@ std::vector<mga::ConfigId> mga::RealHwc2Wrapper::display_configs(DisplayName dis
  int mga::RealHwc2Wrapper::display_attributes(
      DisplayName display_name, ConfigId config_id, uint32_t const* attributes, int32_t* values) const
  {
@@ -375,7 +511,18 @@ index 139800e..364425c 100644
      if (!config) {
          std::stringstream ss;
          ss << "No active configuration for display: " << as_hwc_display(display_name);
-@@ -597,13 +671,13 @@ void mga::RealHwc2Wrapper::power_mode(DisplayName display_name, PowerMode mode)
+@@ -573,7 +694,10 @@ int mga::RealHwc2Wrapper::display_attributes(
+ void mga::RealHwc2Wrapper::power_mode(DisplayName display_name, PowerMode mode) const
+ {
+     if (display_name == mga::DisplayName::primary || display_name == mga::DisplayName::external) {
++        std::lock_guard<std::recursive_mutex> displays_guard(displays_lock);
+         auto hwc2_display = hwc2_displays[mga::as_hwc_display(display_name)].get();
++        if (!hwc2_display)
++            return;
+         auto hwc2_mode = HWC2_POWER_MODE_ON;
+ 
+         switch (mode) {
+@@ -597,13 +721,13 @@ void mga::RealHwc2Wrapper::power_mode(DisplayName display_name, PowerMode mode)
  
  bool mga::RealHwc2Wrapper::has_active_config(DisplayName display_name) const
  {
@@ -392,10 +539,10 @@ index 139800e..364425c 100644
      {
          std::stringstream ss;
 diff --git a/src/platforms/android/server/real_hwc2_wrapper.h b/src/platforms/android/server/real_hwc2_wrapper.h
-index 0b1600a..2c23594 100644
+index 0b1600a..ecfc048 100644
 --- a/src/platforms/android/server/real_hwc2_wrapper.h
 +++ b/src/platforms/android/server/real_hwc2_wrapper.h
-@@ -86,6 +86,7 @@ public:
+@@ -86,16 +86,32 @@ public:
      bool has_active_config(DisplayName name) const override;
      ConfigId active_config_for(DisplayName name) const override;
      void set_active_config(DisplayName name, ConfigId id) const override;
@@ -403,10 +550,18 @@ index 0b1600a..2c23594 100644
  
      void vsync(DisplayName, graphics::Frame::Timestamp) noexcept;
      void hotplug(hwc2_display_t, bool, bool) noexcept;
-@@ -95,7 +96,16 @@ public:
+     void invalidate() noexcept;
+ 
+     bool display_connected(DisplayName) const;
++    DisplayName name_of(hwc2_display_t) const noexcept;
  
      static int composerSequenceId;
  private:
++    //A monitor can come and go while the compositor draws. Taken before panel_lock, never held while calling subscribers.
++    std::recursive_mutex mutable displays_lock;
++    std::atomic<hwc2_display_t> external_display{~hwc2_display_t{0}};
++
++    void forget_fence(int display_id) noexcept;
 +    void request_primary(hwc2_display_t) noexcept;
 +    HWC2DisplayConfig_ptr active_config(DisplayName) const;
 +
