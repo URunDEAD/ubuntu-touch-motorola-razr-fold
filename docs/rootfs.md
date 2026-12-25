@@ -287,4 +287,4 @@ Restarting the camera driver did not help; restarting the phone did. The cause i
 
 `blanc-sensors.service` now repairs it: if the fold switch is missing 40 seconds after the start, it keeps the logs in
 `/var/log/blanc-sensor-fault.log`, restarts the DSP through the vendor's switch `/sys/kernel/boot_adsp/ssr`, and then the drivers. This was
-checked by stopping the drivers on purpose, not with the real fault. USB and charging are not interrupted. `tools/health` shows the state.
+checked by stopping the drivers on purpose, and has since repaired one real fault. USB and charging are not interrupted. `tools/health` shows the state.
