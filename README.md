@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/images/banner.png" alt="Ubuntu Touch on the Motorola Razr Fold: the unfolded phone with the app drawer open, and the folded phone with the welcome screen"></p>
+<h1 align="center">Ubuntu Touch on the Motorola Razr Fold</h1>
 
 <p align="center">
   <a href="https://github.com/URunDEAD/ubuntu-touch-motorola-razr-fold/actions/workflows/checks.yml"><img src="https://github.com/URunDEAD/ubuntu-touch-motorola-razr-fold/actions/workflows/checks.yml/badge.svg?branch=main" alt="Checks"></a>
@@ -10,6 +10,7 @@ Ubuntu Touch 24.04 on the XT2651-1 (<code>blanc</code>): fold it, and the pictur
 
 <p align="center">
   <a href="docs/features.md">All features</a> &nbsp;·&nbsp;
+  <a href="docs/evidence.md">Evidence</a> &nbsp;·&nbsp;
   <a href="docs/rootfs.md">How it works</a> &nbsp;·&nbsp;
   <a href="docs/plan.md">Plan</a> &nbsp;·&nbsp;
   <a href="https://github.com/URunDEAD/linux-motorola-razr-fold">Kernel and hardware</a>
@@ -18,7 +19,12 @@ Ubuntu Touch 24.04 on the XT2651-1 (<code>blanc</code>): fold it, and the pictur
 > [!WARNING]
 > Work in progress, for developers. There is no ready-made image, installing erases the phone, and the way back to Android has not been tried.
 
----
+<p align="center">
+  <img src="docs/images/inner-app-drawer.png" height="380" alt="App drawer with the keyboard on the inner display">
+  <img src="docs/images/cover-welcome.png" height="380" alt="Welcome screen on the cover display">
+  <img src="docs/images/cover-language.png" height="380" alt="Language choice on the cover display">
+</p>
+<p align="center"><sub>Screenshots from the phone, only made smaller. Left: the inner display. Middle and right: the cover display.</sub></p>
 
 ## What works
 
@@ -82,7 +88,7 @@ Ubuntu Touch 24.04 on the XT2651-1 (<code>blanc</code>): fold it, and the pictur
 **The rule**
 
 A feature counts as working only after a recorded test on the phone.
-[Every row, with its limits](docs/features.md)
+[Every row, with its limits](docs/features.md), and [what was measured](docs/evidence.md)
 
 </td>
 </tr>
