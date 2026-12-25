@@ -2,11 +2,13 @@
 # Starts Ubuntu Touch on the phone from memory. Writes nothing to the phone's storage.
 # usage: ram-boot-ubuntu <build dir> <storage|container|ui> <log dir>
 #   TRIAL=1   sends userdata.img (build-rootfs with MAKE_USERDATA=1) and runs it like an installed system
+#   DISK=1    starts the system that tools/install-ubuntu wrote; sends nothing
 # Needs: phone in the bootloader, images from build-kernel (with initramfs) and build-rootfs .
 set -euo pipefail
 B="$1" STAGE="$2" LOG="$3"; HERE=$(cd "$(dirname "$0")" && pwd)
 case $STAGE in storage|container|ui) ;; *) echo "unknown stage" >&2; exit 2 ;; esac
 [ "${TRIAL:-0}" = 1 ] && MODE=trial FILE=userdata || MODE=ram FILE=ubuntu
+[ "${DISK:-0}" = 1 ] && MODE=disk
 PHONE=172.16.42.1; MAC=02:00:00:00:42:02; stamp=$(date +%H%M%S)
 bootimg="$B/run/ubuntu-ram.img"
 python3 "$B/kernel/tools/mkbootimg/mkbootimg.py" --header_version 4 --kernel "$B/images/Image-initramfs" \
@@ -17,6 +19,8 @@ grep -q 'snapshot-update-status: none' "$LOG/before-$stamp.txt" || { echo "an up
 grep -qE 'slot-successful:_b: yes' "$LOG/before-$stamp.txt" && grep -q 'current-slot: b' "$LOG/before-$stamp.txt" || { echo "unexpected slot state, stopping" >&2; exit 1; }
 "$HERE/pfastboot" boot "$bootimg"
 iface() { ip -o link | awk -F': ' -v m="$MAC" 'index($0,m){print $2}'; }
+# An installed system replaces the initramfs' USB network with its own within seconds; wait for that one.
+[ $MODE = disk ] && sleep 25
 for _ in $(seq 60); do [ -n "$(iface)" ] && break; sleep 1; done
 # udev renames the new interface a moment after it appears.
 sleep 1; udevadm settle -t 10 || true; I=$(iface)
@@ -24,6 +28,7 @@ sleep 1; udevadm settle -t 10 || true; I=$(iface)
 sudo -n nmcli dev set "$I" managed no 2>/dev/null || true
 sudo -n ip addr replace 172.16.42.2/24 dev "$I"; sudo -n ip link set "$I" up
 ping -i 0.2 -q $PHONE >/dev/null 2>&1 & trap 'kill %1 2>/dev/null || true' EXIT
+[ $MODE = disk ] && exit 0
 sleep 1
 # Capture output before searching it: with pipefail, grep -q would break the pipe and look like a failure.
 sh() { python3 -I "$HERE/phone-shell" "$@"; }
@@ -34,6 +39,7 @@ echo "sending the root image"; start=$SECONDS
 # The phone checks the LZ4 content checksum and answers with the unpacked size.
 answer=$(nc -N $PHONE 9100 < "$lz")
 [ "$answer" = "ok $(stat -c %s "$img")" ] || { echo "transfer failed: $answer" >&2; exit 1; }
-echo "arrived intact after $((SECONDS - start)) s, starting"
+echo "arrived intact after $((SECONDS - start)) s"
 sh 'dmesg' > "$LOG/dmesg-initramfs-$stamp.txt"
+[ "${ONLY_SEND:-0}" = 1 ] && exit 0
 sh 'touch /tmp/go' >/dev/null || true

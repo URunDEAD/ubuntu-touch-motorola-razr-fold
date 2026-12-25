@@ -16,9 +16,8 @@ Stock `vendor_boot`, `dtbo`, `vendor` and the vendor modules stay as shipped.
 
 Each needs its check to pass before the next one starts.
 
-Done: 0a (package 80-3 only; the phone has since updated to 123-2), 0b, 0c, 1a, 1b, 2, 3. Steps 5, 6 and 7 were done **from memory**, ahead of
-step 4, so no data had to be wiped. Step 8 is in progress. The installed layout was tried from memory
-with a second start. Step 4 is open and needs the owner's approval; every partition except `userdata` is backed up.
+Done: 0a (package 80-3 only; the phone has since updated to 123-2), 0b, 0c, 1a, 1b, 2, 3, 4. Steps 5, 6 and 7 were done **from memory** first. Step 4 was
+approved by the owner and done on 2026-12-25: only `userdata` was written, two starts, data kept. Step 8 is in progress.
 
 | # | Step | Passes when | Writes to the phone |
 |---|---|---|---|

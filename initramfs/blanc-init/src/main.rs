@@ -4,7 +4,7 @@
 //! recovery loads, and offers a root shell over USB (network and serial).
 //! With `blanc.ram=`, `blanc.trial=` or `blanc.disk=` and `storage|container|ui` on the command line it
 //! then starts Ubuntu Touch, see boot.rs. Only `blanc.disk=` mounts storage.
-//! Unless /tmp/keep exists, it reboots after ten minutes so a hung test returns to Android.
+//! Unless /tmp/keep exists, it restarts into the bootloader after ten minutes, so a hung test frees itself.
 
 mod boot;
 mod modules;
@@ -183,8 +183,8 @@ fn main() {
         while Path::new("/tmp/keep").exists() {
             sleep(Duration::from_secs(5));
         }
-        log("time limit reached, rebooting");
-        reboot("");
+        log("time limit reached, restarting into the bootloader");
+        reboot("bootloader");
     });
     check("dev", mount("devtmpfs", "/dev", "mode=0755"));
     check("proc", mount("proc", "/proc", ""));

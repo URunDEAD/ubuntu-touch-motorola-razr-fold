@@ -26,7 +26,8 @@ pub const IMAGE: &str = "/img/ubuntu.img";
 /// The root image's name on an installed /userdata.
 const INSTALLED: &str = "ubuntu.img";
 const ROOT: &str = "/root";
-/// Reboot after this long unless /run/blanc-keep exists, so a hung boot frees itself.
+/// Restart into the bootloader after this long unless /run/blanc-keep exists, so a hung boot frees
+/// itself. An installed system does this only with `blanc.failsafe` on the command line.
 const FAILSAFE_SECS: u32 = 1200;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -129,7 +130,8 @@ fn prepare(e: &Entry) -> io::Result<()> {
     Ok(())
 }
 
-/// A child that outlives this program and reboots the phone if nobody confirms the boot.
+/// A child that outlives this program and restarts into the bootloader if nobody confirms the boot.
+/// Not a plain restart: with Ubuntu Touch on userdata, Android cannot start any more.
 fn failsafe() -> io::Result<()> {
     let run_dir = File::open(format!("{ROOT}/run"))?.into_raw_fd();
     let keep = c"blanc-keep";
@@ -150,8 +152,8 @@ fn failsafe() -> io::Result<()> {
                     libc::SYS_reboot,
                     libc::LINUX_REBOOT_MAGIC1,
                     libc::LINUX_REBOOT_MAGIC2,
-                    libc::LINUX_REBOOT_CMD_RESTART,
-                    0,
+                    libc::LINUX_REBOOT_CMD_RESTART2,
+                    c"bootloader".as_ptr(),
                 );
                 libc::_exit(1);
             }
@@ -240,7 +242,7 @@ fn mount_installed(at: &str) -> io::Result<()> {
     mount(&node, at, "ext4", libc::MS_NOATIME | libc::MS_NOSUID | libc::MS_NODEV, "")
 }
 
-fn switch(mode: Mode, stage: &str) -> io::Result<()> {
+fn switch(mode: Mode, stage: &str, guarded: bool) -> io::Result<()> {
     fs::create_dir_all(ROOT)?;
     if mode == Mode::Memory {
         run(&["mount", "-t", "ext4", "-o", "loop,rw", IMAGE, ROOT])?;
@@ -281,7 +283,7 @@ fn switch(mode: Mode, stage: &str) -> io::Result<()> {
     if Path::new("/first_stage_ramdisk").exists() {
         run(&["cp", "-a", "/first_stage_ramdisk", &format!("{ROOT}/run/first_stage_ramdisk")])?;
     }
-    if mode != Mode::Installed {
+    if guarded {
         failsafe()?;
     }
     // Hand the USB port over; blanc-boot sets up its own gadget.
@@ -317,10 +319,11 @@ pub fn start(mode: Mode, stage: &str) -> ! {
         wait_until(|| Path::new("/tmp/go").exists());
     }
     log(&format!("starting Ubuntu Touch: {mode:?}, stage {stage}"));
-    let e = switch(mode, stage).expect_err("switch only returns on failure");
-    log(&format!("could not start: {e}; rebooting in 60 s"));
+    let asked = fs::read_to_string("/proc/cmdline").is_ok_and(|c| c.split_whitespace().any(|w| w == "blanc.failsafe"));
+    let e = switch(mode, stage, asked || mode != Mode::Installed).expect_err("switch only returns on failure");
+    log(&format!("could not start: {e}; restarting into the bootloader in 60 s"));
     sleep(Duration::from_secs(60));
-    reboot("")
+    reboot("bootloader")
 }
 
 #[cfg(test)]

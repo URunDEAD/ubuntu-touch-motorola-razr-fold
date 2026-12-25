@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Installs Ubuntu Touch on the phone's `userdata` partition. DESTROYS ALL USER DATA on the phone.
+# usage: ERASE_USER_DATA=yes install-ubuntu <build dir> <log dir>
+# Writes `userdata` and nothing else; `boot` stays stock, so start it with: DISK=1 tools/ram-boot-ubuntu
+# Needs: phone in the bootloader, images from build-kernel and build-rootfs (MAKE_USERDATA=1).
+set -euo pipefail
+B="$1" LOG="$2"; HERE=$(cd "$(dirname "$0")" && pwd)
+[ "${ERASE_USER_DATA:-}" = yes ] || { echo "this erases the phone; set ERASE_USER_DATA=yes" >&2; exit 2; }
+img="$B/ut/out/userdata.img"; size=$(stat -c %s "$img"); sum=$(sha256sum "$img" | cut -d' ' -f1)
+[ $((size % 1048576)) = 0 ] || { echo "image size is not a whole number of MiB" >&2; exit 1; }
+sh() { python3 -I "$HERE/phone-shell" "$@"; }
+# lines <regex> <command>: only whole output lines that match, since the shell echoes the command too.
+lines() { sh "$2" | grep -xE "$1" || true; }
+die() { echo "STOPPED: $*" >&2; exit 1; }
+
+# Brings the image into the phone's memory and stops there, before anything is started.
+ONLY_SEND=1 TRIAL=1 "$HERE/ram-boot-ubuntu" "$B" storage "$LOG"
+
+[ "$(lines '[0-9a-f]{64}' 'sha256sum /img/ubuntu.img | cut -c1-64')" = "$sum" ] || die "the image in the phone's memory differs"
+part=$(lines 'sd[a-z]+[0-9]+' 'grep -lx PARTNAME=userdata /sys/class/block/sd*/uevent | cut -d/ -f5')
+[ "$(wc -w <<<"$part")" = 1 ] || die "expected exactly one userdata partition, got '$part'"
+disk=${part%%[0-9]*}
+sectors=$(lines '[0-9]+' "cat /sys/class/block/$part/size")
+[ "${sectors:-0}" -gt 400000000 ] || die "$part has $sectors sectors, too small for userdata"
+sh 'cat /proc/mounts' | grep -q "/dev/$part" && die "$part is mounted"
+echo "writing $((size >> 20)) MiB to $part (userdata, $((sectors / 2097152)) GiB)"
+sh "blockdev --setrw /dev/$disk; blockdev --setrw /dev/$part"
+open=$(lines 'sd[a-z]+[0-9]*' 'grep -lx 0 /sys/class/block/sd*/ro | cut -d/ -f5' | sort | xargs)
+[ "$open" = "$disk $part" ] || { sh "blockdev --setro /dev/$part; blockdev --setro /dev/$disk"; die "unexpected writable devices: $open"; }
+# The whole image, zeros too: ext4 relies on them, and the partition holds old data.
+# In the background, because one phone-shell call waits two minutes at most.
+sh "{ setsid sh -c 'dd if=/img/ubuntu.img of=/dev/$part bs=1M conv=fsync > /tmp/dd.log 2>&1; echo \$? > /tmp/dd.rc' < /dev/null & }" >/dev/null
+for _ in $(seq 300); do rc=$(lines '[0-9]+' 'cat /tmp/dd.rc 2>/dev/null'); [ -n "$rc" ] && break; sleep 2; done
+[ -n "$rc" ] || die "no result after ten minutes; the write may still be running"
+sh "blockdev --setro /dev/$part; blockdev --setro /dev/$disk"
+sh 'cat /tmp/dd.log'
+[ "${rc:-}" = 0 ] || die "writing failed ($rc)"
+# Read back from flash, not from the page cache.
+sh 'echo 3 > /proc/sys/vm/drop_caches'
+back=$(lines '[0-9a-f]{64}' "dd if=/dev/$part bs=1M count=$((size >> 20)) 2>/dev/null | sha256sum | cut -c1-64")
+[ "$back" = "$sum" ] || die "what was read back differs from the image: $back"
+echo "installed and verified: $sum"

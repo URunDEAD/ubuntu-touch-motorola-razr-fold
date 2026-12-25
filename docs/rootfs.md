@@ -69,8 +69,14 @@ on `userdata` read-only, and unlocks that partition (and its disk's own flag) on
 modem's and Motorola's settings partitions are still copies in memory. The root filesystem is read-only; `/home`, settings and the Android container's
 data are kept on `userdata`.
 
-- *Step 1, `userdata` only:* the computer still starts the kernel with `fastboot boot`. `boot` stays stock, so a restart without the computer tries to
-  start Android, which will ask for a factory reset. That reset is expected to be the whole way back; it has not been tried.
+- *Step 1, `userdata` only (**installed on 2026-12-25**):* `ERASE_USER_DATA=yes tools/install-ubuntu <build dir> <log dir>` brings the image into the
+  phone's memory, checks it there, unlocks `userdata` and its disk only, writes, locks them again, and compares what it reads back from flash.
+  `DISK=1 tools/ram-boot-ubuntu <build dir> ui <log dir>` starts it. `boot` stays stock, so a restart without the computer tries to
+  start Android, which cannot use the partition and is expected to offer a factory reset. That reset erases Ubuntu Touch and is expected
+  to be the whole way back to Android; neither has been tried.
+  After the first start, `resize2fs` on the mounted partition made the whole 440 GiB available.
+- Failed starts go to the bootloader, not to a plain restart, because Android is no longer there to come back to. `EXTRA_CMDLINE=blanc.failsafe`
+  also restarts an installed system into the bootloader after 20 minutes unless `/run/blanc-keep` exists. A kernel panic still restarts normally.
 - *Step 2, also `boot`:* the phone starts Ubuntu Touch by itself. The way back then also needs the stock `boot` image.
 
 **Trial of route B.** `TRIAL=1 tools/ram-boot-ubuntu ...` sends `userdata.img` and runs it like an installed system, from memory. Files, network
