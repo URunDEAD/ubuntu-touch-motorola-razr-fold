@@ -238,6 +238,8 @@ screen off and on, and sleep while folded.
    After each change it waits 1.5 s: if a second change arrives while the shell applies the first, Mir can ignore all later ones.
 2. [A patch](../rootfs/patches/mir-android2-panel-switch.patch) for Mir's Android platform takes the old display out of use and rebuilds the
    drawing surface in the new size. It also accepts composer changes; before, one such request ended the display server.
+   It also fixes a deadlock in that platform: a fold within a moment of the screen going on or off could freeze the display until a restart.
+   Provoked on purpose it froze by the third try; with the fix, 70 of 70 went well.
 3. [A patch](../rootfs/patches/qtmir-foldable-panels.patch) for qtmir resizes the shell's screen instead of replacing it. Replacing it started a
    second shell and could end the first. The code is in the package `libqt5mir1server1`, not in the plugin package.
 4. The cover is mounted upright, the inner display sideways, and there is one motion sensor. `QTMIR_SENSOR_AXES=landscape` turns its readings by

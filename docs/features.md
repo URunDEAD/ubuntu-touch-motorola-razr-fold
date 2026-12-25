@@ -133,7 +133,7 @@ Evidence is what stock Android exposes on the phone. It shows the hardware is th
 | Inner display | works | 2232x2484, up to 120 Hz |
 | Cover display | partial (simulated fold: picture, touch, brightness, upright rotation, 120 Hz; not seen by eye) | 1080x2520; also has a 165 Hz mode, not used |
 | Switching displays on fold and unfold | partial (simulated: the picture moves to the other display and apps stay open, 50 of 50 cycles; needs a real fold) | Android device states; `MotFlip_LID` |
-| Hinge angle and postures | todo | `Hinge Angle` sensor |
+| Hinge angle and postures | partial (the angle is available to apps as the sensor `hingesensor` and reads 180 degrees when flat; other angles not tried, no app uses it) | `Hinge Angle` sensor |
 | High and variable refresh rate | partial (both displays fixed at 120 Hz: an animation in an app draws 120 frames per second; an idle display draws only a few. The rate does not adapt; power use not measured) | 24, 30, 60, 90, 120 and 165 Hz modes listed |
 | HDR | todo | HDR types reported by the display |
 | Pen: position and pressure | partial (position works as a finger with a simulated pen; not tried with a real one, off until then: `sudo touch /userdata/.blanc-pen`. Pressure is dropped) | stylus input device, 4096 pressure levels |

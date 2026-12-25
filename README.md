@@ -6,7 +6,7 @@ unless you accept losing all data on the phone: the way back to Android has not 
 
 | Area | State |
 |---|---|
-| Works so far | Interface, photos and videos, sound, GPS, brightness, keys, sleep by hand. Full list with limits: [docs/features.md](docs/features.md) |
+| Works so far | Interface, photos and videos, sound, GPS, brightness, keys, sleep by hand, file transfer, display change on a simulated fold. Full list with limits: [docs/features.md](docs/features.md) |
 | Needs a person at the phone | Real touch, fingerprint, vibration, loudspeaker, a real fold |
 | Needs a SIM or a network | Calls, SMS, mobile data, Wi-Fi connection |
 | Not started | Starting without a computer |

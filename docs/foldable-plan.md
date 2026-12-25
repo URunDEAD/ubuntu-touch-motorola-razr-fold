@@ -13,7 +13,7 @@ Small is days, medium is weeks, large is months, for one person.
 | Dual SIM, 5G | ofono AIDL code exists | small to medium |
 | eSIM | lpac needs its QRTR driver; no UI | small, UI medium |
 | NFC tags | AIDL plugin exists | small |
-| Hinge angle | sensorfw has no adaptor | small |
+| Hinge angle | Done as a sensor; nothing in Ubuntu Touch uses it yet | |
 | Fixed 120 Hz | Done: set through the vendor's display service before the compositor starts | |
 | Wired monitor | Output unconfirmed | small to medium |
 | Pen as a finger | Helper written, checked with a simulated pen; needs a real one | |

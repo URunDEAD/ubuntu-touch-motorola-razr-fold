@@ -1,0 +1,776 @@
+Base: UBports' sensorfw 0.15.2-0ubports1 (github.com/sailfishos/sensorfw 0.15.2 with the patches of its Debian package).
+Adds the sensor `hingesensor`: the angle of the hinge in degrees, 0 closed and 180 flat. Copied from the step counter.
+
+diff --git a/adaptors/adaptors.pro b/adaptors/adaptors.pro
+index 7becdfb..d0ffaf4 100644
+--- a/adaptors/adaptors.pro
++++ b/adaptors/adaptors.pro
+@@ -12,6 +12,7 @@ HYBRIS_SUBDIRS = hybrisaccelerometer \
+                  hybrisorientationadaptor \
+                  hybrisrotationadaptor \
+                  hybrisgeorotationadaptor \
++                 hybrishingeadaptor \
+                  hybrisstepcounteradaptor
+ 
+ # split like this as Sailfish only installs hybris plugins
+diff --git a/adaptors/hybrishingeadaptor/hybrishingeadaptor.cpp b/adaptors/hybrishingeadaptor/hybrishingeadaptor.cpp
+new file mode 100644
+index 0000000..d49b420
+--- /dev/null
++++ b/adaptors/hybrishingeadaptor/hybrishingeadaptor.cpp
+@@ -0,0 +1,85 @@
++/****************************************************************************
++**
++** Copyright (C) 2013 Jolla Ltd
++**
++** Copyright (C) 2016 kimmoli
++**
++**
++** $QT_BEGIN_LICENSE:LGPL$
++**
++** GNU Lesser General Public License Usage
++** Alternatively, this file may be used under the terms of the GNU Lesser
++** General Public License version 2.1 as published by the Free Software
++** Foundation and appearing in the file LICENSE.LGPL included in the
++** packaging of this file.  Please review the following information to
++** ensure the GNU Lesser General Public License version 2.1 requirements
++** will be met: http://www.gnu.org/licenses/old-licenses/lgpl-2.1.html.
++**
++** $QT_END_LICENSE$
++**
++****************************************************************************/
++
++#include "hybrishingeadaptor.h"
++#include "logging.h"
++#include "datatypes/utils.h"
++#include "config.h"
++
++#ifndef USE_BINDER
++#include <android-version.h>
++#endif
++
++HybrisHingeAdaptor::HybrisHingeAdaptor(const QString& id) :
++    HybrisAdaptor(id, SENSOR_TYPE_HINGE_ANGLE)
++{
++    buffer = new DeviceAdaptorRingBuffer<TimedUnsigned>(1);
++    setAdaptedSensor("hinge", "Hinge angle in degrees", buffer);
++    setDescription("Hybris hinge");
++    powerStatePath = SensorFrameworkConfig::configuration()->value("hinge/powerstate_path").toByteArray();
++    if (!powerStatePath.isEmpty() && !QFile::exists(powerStatePath))
++    {
++        qCWarning(lcSensorFw) << NodeBase::id() << "Path does not exists: " << powerStatePath;
++    	powerStatePath.clear();
++    }
++}
++
++HybrisHingeAdaptor::~HybrisHingeAdaptor()
++{
++    delete buffer;
++}
++
++bool HybrisHingeAdaptor::startSensor()
++{
++    if (!(HybrisAdaptor::startSensor()))
++        return false;
++    if (isRunning() && !powerStatePath.isEmpty())
++        writeToFile(powerStatePath, "1");
++    qCInfo(lcSensorFw) << id() << "Hybris HybrisHingeAdaptor start";
++    return true;
++}
++
++void HybrisHingeAdaptor::sendInitialData()
++{
++    qCWarning(lcSensorFw) << id() << "No initial data for hinge";
++}
++
++void HybrisHingeAdaptor::stopSensor()
++{
++    HybrisAdaptor::stopSensor();
++    if (!isRunning() && !powerStatePath.isEmpty())
++        writeToFile(powerStatePath, "0");
++    qCInfo(lcSensorFw) << id() << "Hybris HybrisHingeAdaptor stop";
++}
++
++void HybrisHingeAdaptor::processSample(const sensors_event_t& data)
++{
++    TimedUnsigned *d = buffer->nextSlot();
++    d->timestamp_ = quint64(data.timestamp * .001);
++#ifdef USE_BINDER
++    const float degrees = data.u.scalar;
++#else
++    const float degrees = data.data[0];
++#endif
++    d->value_ = degrees > 0 ? qRound(degrees) : 0;
++    buffer->commit();
++    buffer->wakeUpReaders();
++}
+diff --git a/adaptors/hybrishingeadaptor/hybrishingeadaptor.h b/adaptors/hybrishingeadaptor/hybrishingeadaptor.h
+new file mode 100644
+index 0000000..a62bffd
+--- /dev/null
++++ b/adaptors/hybrishingeadaptor/hybrishingeadaptor.h
+@@ -0,0 +1,67 @@
++/****************************************************************************
++**
++** Copyright (C) 2013 Jolla Ltd
++**
++** Copyright (C) 2016 kimmoli
++**
++**
++** $QT_BEGIN_LICENSE:LGPL$
++**
++** GNU Lesser General Public License Usage
++** Alternatively, this file may be used under the terms of the GNU Lesser
++** General Public License version 2.1 as published by the Free Software
++** Foundation and appearing in the file LICENSE.LGPL included in the
++** packaging of this file.  Please review the following information to
++** ensure the GNU Lesser General Public License version 2.1 requirements
++** will be met: http://www.gnu.org/licenses/old-licenses/lgpl-2.1.html.
++**
++** $QT_END_LICENSE$
++**
++****************************************************************************/
++
++#ifndef HYBRISHINGEADAPTOR_H
++#define HYBRISHINGEADAPTOR_H
++#include "hybrisadaptor.h"
++
++#include <QString>
++#include <QStringList>
++#include <linux/input.h>
++#include "deviceadaptorringbuffer.h"
++#include "datatypes/orientationdata.h"
++#include <QTime>
++
++/**
++ * @brief Adaptor for hybris hinge sensor.
++ *
++ * Adaptor for hinge sensor. 
++ *
++ * Returns the number of angle taken by the user since
++ * the last reboot while activated. The value is returned as a uint64_t and is
++ * reset to zero only on a system reboot.
++ *
++ */
++class HybrisHingeAdaptor : public HybrisAdaptor
++{
++    Q_OBJECT
++
++public:
++    static DeviceAdaptor* factoryMethod(const QString& id) {
++        return new HybrisHingeAdaptor(id);
++    }
++    HybrisHingeAdaptor(const QString& id);
++    ~HybrisHingeAdaptor();
++
++    bool startSensor();
++    void stopSensor();
++
++    void sendInitialData();
++
++protected:
++    void processSample(const sensors_event_t& data);
++
++private:
++    DeviceAdaptorRingBuffer<TimedUnsigned>* buffer;
++    QByteArray powerStatePath;
++
++};
++#endif
+diff --git a/adaptors/hybrishingeadaptor/hybrishingeadaptor.pro b/adaptors/hybrishingeadaptor/hybrishingeadaptor.pro
+new file mode 100644
+index 0000000..c7bde99
+--- /dev/null
++++ b/adaptors/hybrishingeadaptor/hybrishingeadaptor.pro
+@@ -0,0 +1,13 @@
++TARGET       = hybrishingeadaptor
++
++HEADERS += hybrishingeadaptor.h \
++           hybrishingeadaptorplugin.h
++
++SOURCES += hybrishingeadaptor.cpp \
++           hybrishingeadaptorplugin.cpp
++LIBS+= -L../../core -lhybrissensorfw-qt$${QT_MAJOR_VERSION}
++
++include( ../adaptor-config.pri )
++config_hybris {
++    PKGCONFIG += android-headers
++}
+diff --git a/adaptors/hybrishingeadaptor/hybrishingeadaptorplugin.cpp b/adaptors/hybrishingeadaptor/hybrishingeadaptorplugin.cpp
+new file mode 100644
+index 0000000..5657124
+--- /dev/null
++++ b/adaptors/hybrishingeadaptor/hybrishingeadaptorplugin.cpp
+@@ -0,0 +1,32 @@
++/****************************************************************************
++**
++** Copyright (C) 2013 Jolla Ltd
++**
++** Copyright (C) 2016 kimmoli
++**
++**
++** $QT_BEGIN_LICENSE:LGPL$
++**
++** GNU Lesser General Public License Usage
++** Alternatively, this file may be used under the terms of the GNU Lesser
++** General Public License version 2.1 as published by the Free Software
++** Foundation and appearing in the file LICENSE.LGPL included in the
++** packaging of this file.  Please review the following information to
++** ensure the GNU Lesser General Public License version 2.1 requirements
++** will be met: http://www.gnu.org/licenses/old-licenses/lgpl-2.1.html.
++**
++** $QT_END_LICENSE$
++**
++****************************************************************************/
++
++#include "hybrishingeadaptorplugin.h"
++#include "hybrishingeadaptor.h"
++#include "sensormanager.h"
++#include "logging.h"
++
++void HybrisHingeAdaptorPlugin::Register(class Loader&)
++{
++    qCInfo(lcSensorFw) << "registering hybrishingeadaptor";
++    SensorManager& sm = SensorManager::instance();
++    sm.registerDeviceAdaptor<HybrisHingeAdaptor>("hingeadaptor");
++}
+diff --git a/adaptors/hybrishingeadaptor/hybrishingeadaptorplugin.h b/adaptors/hybrishingeadaptor/hybrishingeadaptorplugin.h
+new file mode 100644
+index 0000000..fa09550
+--- /dev/null
++++ b/adaptors/hybrishingeadaptor/hybrishingeadaptorplugin.h
+@@ -0,0 +1,36 @@
++/****************************************************************************
++**
++** Copyright (C) 2013 Jolla Ltd
++**
++** Copyright (C) 2016 kimmoli
++**
++**
++** $QT_BEGIN_LICENSE:LGPL$
++**
++** GNU Lesser General Public License Usage
++** Alternatively, this file may be used under the terms of the GNU Lesser
++** General Public License version 2.1 as published by the Free Software
++** Foundation and appearing in the file LICENSE.LGPL included in the
++** packaging of this file.  Please review the following information to
++** ensure the GNU Lesser General Public License version 2.1 requirements
++** will be met: http://www.gnu.org/licenses/old-licenses/lgpl-2.1.html.
++**
++** $QT_END_LICENSE$
++**
++****************************************************************************/
++
++#ifndef HYBRISHINGEADAPTORPLUGIN_H
++#define HYBRISHINGEADAPTORPLUGIN_H
++
++#include "plugin.h"
++
++class HybrisHingeAdaptorPlugin : public Plugin
++{
++    Q_OBJECT
++    Q_PLUGIN_METADATA(IID "com.nokia.SensorService.Plugin/1.0")
++
++private:
++    void Register(class Loader& l);
++};
++
++#endif
+diff --git a/debian/libsensorfw-qt5-plugins.install b/debian/libsensorfw-qt5-plugins.install
+index 329a747..c71745d 100644
+--- a/debian/libsensorfw-qt5-plugins.install
++++ b/debian/libsensorfw-qt5-plugins.install
+@@ -38,6 +38,7 @@ usr/lib/*/sensord-qt5/libproximityadaptor-qt5.so
+ usr/lib/*/sensord-qt5/libproximitysensor-qt5.so
+ usr/lib/*/sensord-qt5/librotationfilter-qt5.so
+ usr/lib/*/sensord-qt5/librotationsensor-qt5.so
++usr/lib/*/sensord-qt5/libhingesensor-qt5.so
+ usr/lib/*/sensord-qt5/libstepcountersensor-qt5.so
+ usr/lib/*/sensord-qt5/libtapadaptor-qt5.so
+ usr/lib/*/sensord-qt5/libtapsensor-qt5.so
+diff --git a/sensors/hingesensor/hingeplugin.cpp b/sensors/hingesensor/hingeplugin.cpp
+new file mode 100644
+index 0000000..45d3b6b
+--- /dev/null
++++ b/sensors/hingesensor/hingeplugin.cpp
+@@ -0,0 +1,53 @@
++/**
++   @file hingeplugin.cpp
++   @brief Plugin for hinge sensor
++
++   <p>
++   Copyright (C) 2009-2010 Nokia Corporation
++   Copyright (C) 2016 kimmoli
++
++   @author Kimmo Lindholm <kimmo.lindholm@eke.fi>
++   @author Timo Rongas <ext-timo.2.rongas@nokia.com>
++   @author Ustun Ergenoglu <ext-ustun.ergenoglu@nokia.com>
++
++   This file is part of Sensord.
++
++   Sensord is free software; you can redistribute it and/or modify
++   it under the terms of the GNU Lesser General Public License
++   version 2.1 as published by the Free Software Foundation.
++
++   Sensord is distributed in the hope that it will be useful,
++   but WITHOUT ANY WARRANTY; without even the implied warranty of
++   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++   Lesser General Public License for more details.
++
++   You should have received a copy of the GNU Lesser General Public
++   License along with Sensord.  If not, see <http://www.gnu.org/licenses/>.
++   </p>
++ */
++
++#include "hingeplugin.h"
++#include "hingesensor.h"
++#include "sensormanager.h"
++#include "logging.h"
++
++void HingePlugin::Register(class Loader&)
++{
++    qCInfo(lcSensorFw) << "registering hingesensor";
++    SensorManager& sm = SensorManager::instance();
++    sm.registerSensor<HingeSensorChannel>("hingesensor");
++}
++
++void HingePlugin::Init(class Loader& l)
++{
++    Q_UNUSED(l);
++    SensorManager::instance().requestSensor("hingesensor");
++}
++
++QStringList HingePlugin::Dependencies() {
++#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
++    return QString("hingeadaptor").split(":", Qt::SkipEmptyParts);
++#else
++    return QString("hingeadaptor").split(":", QString::SkipEmptyParts);
++#endif
++}
+diff --git a/sensors/hingesensor/hingeplugin.h b/sensors/hingesensor/hingeplugin.h
+new file mode 100644
+index 0000000..3b453f5
+--- /dev/null
++++ b/sensors/hingesensor/hingeplugin.h
+@@ -0,0 +1,43 @@
++/**
++   @file hingeplugin.h
++   @brief Plugin for hinge sensor
++
++   <p>
++   Copyright (C) 2009-2010 Nokia Corporation
++   Copyright (C) 2016 kimmoli
++
++   @author Kimmo Lindholm <kimmo.lindholm@eke.fi>
++   @author Timo Rongas <ext-timo.2.rongas@nokia.com>
++
++   This file is part of Sensord.
++
++   Sensord is free software; you can redistribute it and/or modify
++   it under the terms of the GNU Lesser General Public License
++   version 2.1 as published by the Free Software Foundation.
++
++   Sensord is distributed in the hope that it will be useful,
++   but WITHOUT ANY WARRANTY; without even the implied warranty of
++   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++   Lesser General Public License for more details.
++
++   You should have received a copy of the GNU Lesser General Public
++   License along with Sensord.  If not, see <http://www.gnu.org/licenses/>.
++   </p>
++ */
++
++#ifndef HINGEPLUGIN_H
++#define HINGEPLUGIN_H
++
++#include "plugin.h"
++
++class HingePlugin : public Plugin
++{
++    Q_OBJECT
++    Q_PLUGIN_METADATA(IID "com.nokia.SensorService.Plugin/1.0")
++private:
++    void Register(class Loader& l);
++    void Init(class Loader& l);
++    QStringList Dependencies();
++};
++
++#endif
+diff --git a/sensors/hingesensor/hingesensor.cpp b/sensors/hingesensor/hingesensor.cpp
+new file mode 100644
+index 0000000..4cc047f
+--- /dev/null
++++ b/sensors/hingesensor/hingesensor.cpp
+@@ -0,0 +1,123 @@
++/**
++   @file hingesensor.cpp
++   @brief hinge sensor
++
++   <p>
++   Copyright (C) 2009-2010 Nokia Corporation
++   Copyright (C) 2016 kimmoli
++
++   @author Kimmo Lindholm <kimmo.lindholm@eke.fi>
++   @author Timo Rongas <ext-timo.2.rongas@nokia.com>
++   
++   This file is part of Sensord.
++
++   Sensord is free software; you can redistribute it and/or modify
++   it under the terms of the GNU Lesser General Public License
++   version 2.1 as published by the Free Software Foundation.
++
++   Sensord is distributed in the hope that it will be useful,
++   but WITHOUT ANY WARRANTY; without even the implied warranty of
++   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++   Lesser General Public License for more details.
++
++   You should have received a copy of the GNU Lesser General Public
++   License along with Sensord.  If not, see <http://www.gnu.org/licenses/>.
++   </p>
++ */
++
++#include "hingesensor.h"
++
++#include "sensormanager.h"
++#include "bin.h"
++#include "bufferreader.h"
++#include "datatypes/orientation.h"
++
++HingeSensorChannel::HingeSensorChannel(const QString& id) :
++        AbstractSensorChannel(id),
++        DataEmitter<TimedUnsigned>(1),
++        previousValue_(0,0)
++{
++    SensorManager& sm = SensorManager::instance();
++
++    hingeAdaptor_ = sm.requestDeviceAdaptor("hingeadaptor");
++    if (!hingeAdaptor_) {
++        setValid(false);
++        return;
++    }
++
++    hingeReader_ = new BufferReader<TimedUnsigned>(1);
++
++    outputBuffer_ = new RingBuffer<TimedUnsigned>(1);
++
++    // Create buffers for filter chain
++    filterBin_ = new Bin;
++
++    filterBin_->add(hingeReader_, "hinge");
++    filterBin_->add(outputBuffer_, "buffer");
++
++    filterBin_->join("hinge", "source", "buffer", "sink");
++
++    // Join datasources to the chain
++    connectToSource(hingeAdaptor_, "hinge", hingeReader_);
++
++    marshallingBin_ = new Bin;
++    marshallingBin_->add(this, "sensorchannel");
++
++    outputBuffer_->join(this);
++
++    setDescription("angle of the hinge in degrees");
++    setRangeSource(hingeAdaptor_);
++    addStandbyOverrideSource(hingeAdaptor_);
++    setIntervalSource(hingeAdaptor_);
++
++    setValid(true);
++}
++
++HingeSensorChannel::~HingeSensorChannel()
++{
++    if (isValid()) {
++        SensorManager& sm = SensorManager::instance();
++
++        disconnectFromSource(hingeAdaptor_, "hinge", hingeReader_);
++
++        sm.releaseDeviceAdaptor("hingeadaptor");
++
++        delete hingeReader_;
++        delete outputBuffer_;
++        delete marshallingBin_;
++        delete filterBin_;
++    }
++}
++
++bool HingeSensorChannel::start()
++{
++    qCInfo(lcSensorFw) << id() << "Starting HingeSensorChannel";
++
++    if (AbstractSensorChannel::start()) {
++        marshallingBin_->start();
++        filterBin_->start();
++        hingeAdaptor_->startSensor();
++    }
++    return true;
++}
++
++bool HingeSensorChannel::stop()
++{
++    qCInfo(lcSensorFw) << id() << "Stopping HingeSensorChannel";
++
++    if (AbstractSensorChannel::stop()) {
++        hingeAdaptor_->stopSensor();
++        filterBin_->stop();
++        marshallingBin_->stop();
++    }
++    return true;
++}
++
++void HingeSensorChannel::emitData(const TimedUnsigned& value)
++{
++    if (value.value_ != previousValue_.value_) {
++        previousValue_.value_ = value.value_;
++
++        writeToClients((const void*)(&value), sizeof(value));
++    }
++}
+diff --git a/sensors/hingesensor/hingesensor.h b/sensors/hingesensor/hingesensor.h
+new file mode 100644
+index 0000000..c663f09
+--- /dev/null
++++ b/sensors/hingesensor/hingesensor.h
+@@ -0,0 +1,101 @@
++/**
++   @file hingesensor.h
++   @brief hinge sensor
++
++   <p>
++   Copyright (C) 2009-2010 Nokia Corporation
++   Copyright (C) 2016 kimmoli
++
++   @author Kimmo Lindholm <kimmo.lindholm@eke.fi>
++   @author Timo Rongas <ext-timo.2.rongas@nokia.com>
++
++   This file is part of Sensord.
++
++   Sensord is free software; you can redistribute it and/or modify
++   it under the terms of the GNU Lesser General Public License
++   version 2.1 as published by the Free Software Foundation.
++
++   Sensord is distributed in the hope that it will be useful,
++   but WITHOUT ANY WARRANTY; without even the implied warranty of
++   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++   Lesser General Public License for more details.
++
++   You should have received a copy of the GNU Lesser General Public
++   License along with Sensord.  If not, see <http://www.gnu.org/licenses/>.
++   </p>
++ */
++
++#ifndef HINGE_SENSOR_CHANNEL_H
++#define HINGE_SENSOR_CHANNEL_H
++
++#include <QObject>
++
++#include "deviceadaptor.h"
++#include "abstractsensor.h"
++#include "hingesensor_a.h"
++#include "dataemitter.h"
++#include "datatypes/timedunsigned.h"
++#include "datatypes/unsigned.h"
++
++class Bin;
++template <class TYPE> class BufferReader;
++class FilterBase;
++
++/**
++ * @brief Sensor for accessing the hinge angle measurements.
++ *
++ * Signals listeners whenever the angle changed.
++ */
++class HingeSensorChannel :
++        public AbstractSensorChannel,
++        public DataEmitter<TimedUnsigned>
++{
++    Q_OBJECT;
++    Q_PROPERTY(Unsigned angle READ angle);
++
++public:
++    /**
++     * Factory method for HingeSensorChannel.
++     * @return New HingeSensorChannel as AbstractSensorChannel*
++     */
++    static AbstractSensorChannel* factoryMethod(const QString& id)
++    {
++        HingeSensorChannel* sc = new HingeSensorChannel(id);
++        new HingeSensorChannelAdaptor(sc);
++
++        return sc;
++    }
++
++    /**
++     * Property for accessing the measured value.
++     * @return Last measured value.
++     */
++    Unsigned angle() const { return previousValue_; }
++
++public Q_SLOTS:
++    bool start();
++    bool stop();
++
++signals:
++    /**
++     * Sent when a change in measured data is observed.
++     * @param value Measured value.
++     */
++    void HingeAngleChanged(const Unsigned& value);
++
++protected:
++    HingeSensorChannel(const QString& id);
++    virtual ~HingeSensorChannel();
++
++private:
++    TimedUnsigned                 previousValue_;
++    Bin*                          filterBin_;
++    Bin*                          marshallingBin_;
++    DeviceAdaptor*                hingeAdaptor_;
++    BufferReader<TimedUnsigned>*  hingeReader_;
++    RingBuffer<TimedUnsigned>*    outputBuffer_;
++
++    void emitData(const TimedUnsigned& value);
++};
++
++#endif // HINGE_SENSOR_CHANNEL_H
+diff --git a/sensors/hingesensor/hingesensor.pro b/sensors/hingesensor/hingesensor.pro
+new file mode 100644
+index 0000000..2deae0a
+--- /dev/null
++++ b/sensors/hingesensor/hingesensor.pro
+@@ -0,0 +1,19 @@
++CONFIG      += link_pkgconfig
++
++TARGET       = hingesensor
++
++HEADERS += hingesensor.h   \
++           hingesensor_a.h \
++           hingeplugin.h
++
++SOURCES += hingesensor.cpp   \
++           hingesensor_a.cpp \
++           hingeplugin.cpp
++
++include( ../sensor-config.pri )
++
++contextprovider {
++    DEFINES += PROVIDE_CONTEXT_INFO
++    PKGCONFIG += contextprovider-1.0
++}
++
+diff --git a/sensors/hingesensor/hingesensor_a.cpp b/sensors/hingesensor/hingesensor_a.cpp
+new file mode 100644
+index 0000000..7f328a7
+--- /dev/null
++++ b/sensors/hingesensor/hingesensor_a.cpp
+@@ -0,0 +1,38 @@
++/**
++   @file hingesensor_a.cpp
++   @brief D-Bus adaptor for hinge sensor
++
++   <p>
++   Copyright (C) 2009-2010 Nokia Corporation
++   Copyright (C) 2016 kimmoli
++
++   @author Kimmo Lindholm <kimmo.lindholm@eke.fi>
++   @author Timo Rongas <ext-timo.2.rongas@nokia.com>
++   
++   This file is part of Sensord.
++
++   Sensord is free software; you can redistribute it and/or modify
++   it under the terms of the GNU Lesser General Public License
++   version 2.1 as published by the Free Software Foundation.
++
++   Sensord is distributed in the hope that it will be useful,
++   but WITHOUT ANY WARRANTY; without even the implied warranty of
++   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++   Lesser General Public License for more details.
++
++   You should have received a copy of the GNU Lesser General Public
++   License along with Sensord.  If not, see <http://www.gnu.org/licenses/>.
++   </p>
++ */
++
++#include "hingesensor_a.h"
++
++HingeSensorChannelAdaptor::HingeSensorChannelAdaptor(QObject* parent) :
++    AbstractSensorChannelAdaptor(parent)
++{
++}
++
++Unsigned HingeSensorChannelAdaptor::angle() const
++{
++    return qvariant_cast<Unsigned>(parent()->property("angle"));
++}
+diff --git a/sensors/hingesensor/hingesensor_a.h b/sensors/hingesensor/hingesensor_a.h
+new file mode 100644
+index 0000000..39058bd
+--- /dev/null
++++ b/sensors/hingesensor/hingesensor_a.h
+@@ -0,0 +1,55 @@
++/**
++   @file hingesensor_a.h
++   @brief D-Bus adaptor for hinge sensor
++
++   <p>
++   Copyright (C) 2009-2010 Nokia Corporation
++   Copyright (C) 2016 kimmoli
++
++   @author Kimmo Lindholm <kimmo.lindholm@eke.fi>
++   @author Timo Rongas <ext-timo.2.rongas@nokia.com>
++   @author Antti Virtanen <antti.i.virtanen@nokia.com>
++
++   This file is part of Sensord.
++
++   Sensord is free software; you can redistribute it and/or modify
++   it under the terms of the GNU Lesser General Public License
++   version 2.1 as published by the Free Software Foundation.
++
++   Sensord is distributed in the hope that it will be useful,
++   but WITHOUT ANY WARRANTY; without even the implied warranty of
++   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++   Lesser General Public License for more details.
++
++   You should have received a copy of the GNU Lesser General Public
++   License along with Sensord.  If not, see <http://www.gnu.org/licenses/>.
++   </p>
++ */
++
++#ifndef HINGE_SENSOR_H
++#define HINGE_SENSOR_H
++
++#include <QtDBus/QtDBus>
++#include <QObject>
++
++#include "datatypes/unsigned.h"
++#include "abstractsensor_a.h"
++
++class HingeSensorChannelAdaptor : public AbstractSensorChannelAdaptor
++{
++    Q_OBJECT
++    Q_DISABLE_COPY(HingeSensorChannelAdaptor)
++    Q_CLASSINFO("D-Bus Interface", "local.HingeSensor")
++    Q_PROPERTY(Unsigned angle READ angle)
++
++public:
++    HingeSensorChannelAdaptor(QObject* parent);
++
++public Q_SLOTS:
++    Unsigned angle() const;
++
++Q_SIGNALS:
++    void HingeAngleChanged(const Unsigned& value);
++};
++
++#endif
+diff --git a/sensors/sensors.pro b/sensors/sensors.pro
+index 1f000c8..e92ecbd 100644
+--- a/sensors/sensors.pro
++++ b/sensors/sensors.pro
+@@ -17,6 +17,7 @@ SUBDIRS  = accelerometersensor \
+            pressuresensor \
+            wakeupsensor \
+            temperaturesensor \
++           hingesensor \
+            stepcountersensor
+ 
+ contextprovider:SUBDIRS += contextplugin

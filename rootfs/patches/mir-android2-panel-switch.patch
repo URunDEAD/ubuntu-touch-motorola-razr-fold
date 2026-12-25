@@ -1,6 +1,7 @@
 Base: ubports/development/core/hybris-support/mir-android2-platform, 72f96d2
 Moves the picture to another built-in panel when it is announced as the primary display, and accepts the
-changes that the composer may ask for instead of stopping the display server.
+changes that the composer may ask for instead of stopping the display server. Also fixes a deadlock: folding while the screen went on or off could freeze the display
+for good, because DisplayGroup held its lock while calling the compositor.
 
 diff --git a/src/platforms/android/server/display.cpp b/src/platforms/android/server/display.cpp
 index 14b91c5..84f95aa 100644
@@ -114,10 +115,40 @@ index 35541fc..3d99056 100644
          graphics::DisplayConfiguration const& new_configuration,
          std::lock_guard<decltype(configuration_mutex)> const&);
 diff --git a/src/platforms/android/server/display_group.cpp b/src/platforms/android/server/display_group.cpp
-index 619085a..1f35511 100644
+index 619085a..c8e8e0c 100644
 --- a/src/platforms/android/server/display_group.cpp
 +++ b/src/platforms/android/server/display_group.cpp
-@@ -68,6 +68,12 @@ void mga::DisplayGroup::remove(DisplayName name)
+@@ -21,6 +21,7 @@
+ #include "display_device_exceptions.h"
+ #include <boost/throw_exception.hpp>
+ #include <stdexcept>
++#include <vector>
+ 
+ namespace mg = mir::graphics;
+ namespace mga = mir::graphics::android;
+@@ -45,10 +46,17 @@ mga::DisplayGroup::DisplayGroup(
+ 
+ void mga::DisplayGroup::for_each_display_buffer(std::function<void(mg::DisplayBuffer&)> const& f)
+ {
+-    std::unique_lock<decltype(guard)> lk(guard);
+-    for(auto const& db : dbs)
+-        if (db.second->power_mode() != mir_power_mode_off)
+-            f(*db.second);
++    // The compositor asks for the display configuration in here, and whoever changes that configuration
++    // needs the guard. So it must not be held during the calls.
++    std::vector<std::shared_ptr<ConfigurableDisplayBuffer>> lit;
++    {
++        std::unique_lock<decltype(guard)> lk(guard);
++        for(auto const& db : dbs)
++            if (db.second->power_mode() != mir_power_mode_off)
++                lit.push_back(db.second);
++    }
++    for (auto const& db : lit)
++        f(*db);
+ }
+ 
+ void mga::DisplayGroup::add(DisplayName name, std::unique_ptr<ConfigurableDisplayBuffer> buffer)
+@@ -68,6 +76,12 @@ void mga::DisplayGroup::remove(DisplayName name)
          dbs.erase(it);
  }
  
@@ -131,16 +162,24 @@ index 619085a..1f35511 100644
  {
      std::unique_lock<decltype(guard)> lk(guard);
 diff --git a/src/platforms/android/server/display_group.h b/src/platforms/android/server/display_group.h
-index d3c2875..faf2a9d 100644
+index d3c2875..9121f72 100644
 --- a/src/platforms/android/server/display_group.h
 +++ b/src/platforms/android/server/display_group.h
-@@ -54,6 +54,7 @@ public:
+@@ -54,13 +54,14 @@ public:
  
      void add(DisplayName name, std::unique_ptr<ConfigurableDisplayBuffer> buffer);
      void remove(DisplayName name);
 +    void replace(DisplayName name, std::unique_ptr<ConfigurableDisplayBuffer> buffer);
      void configure(DisplayName name, MirPowerMode, glm::mat2 const&, geometry::Rectangle const&);
      bool display_present(DisplayName name) const;
+ 
+ private:
+     std::mutex mutable guard;
+     std::shared_ptr<DisplayDevice> const device;
+-    std::map<DisplayName, std::unique_ptr<ConfigurableDisplayBuffer>> dbs;
++    std::map<DisplayName, std::shared_ptr<ConfigurableDisplayBuffer>> dbs;
+     ExceptionHandler const exception_handler;
+ };
  
 diff --git a/src/platforms/android/server/hwc_blanking_control.cpp b/src/platforms/android/server/hwc_blanking_control.cpp
 index a01f231..0a719c5 100644
