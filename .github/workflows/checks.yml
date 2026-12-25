@@ -33,3 +33,26 @@ jobs:
         run: |
           echo "from $SOURCE"
           [ "$SOURCE" = "$GITHUB_REPOSITORY:dev" ] || [ "$GITHUB_EVENT_NAME $GITHUB_REF" = "push refs/heads/main" ]
+
+  # GitHub does not count the results above for the rules on main in this repository, but it does count commit statuses.
+  # Only this job may write them, and it runs none of the repository's code.
+  report:
+    needs: [checks, from-dev]
+    if: always() && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          CHECKS: ${{ needs.checks.result }}
+          FROM_DEV: ${{ needs.from-dev.result }}
+        run: |
+          post() {
+            [ "$2" = success ] && state=success || state=failure
+            gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state="$state" -f context="$1" \
+              -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq '.context + " " + .state'
+          }
+          post "checks" "$CHECKS"
+          post "from dev" "$FROM_DEV"
