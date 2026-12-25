@@ -146,5 +146,10 @@ If GitHub does not start them by itself: `gh workflow run checks.yml --ref dev` 
 Useful right now: people with this phone, a pen, a USB-C monitor or a SIM card.
 
 Thanks to [UBports](https://ubports.com), [Halium](https://halium.org) and the [projects this learned from](docs/references.md).
-Patches keep the licence of the project they change; the Rust programs are GPL-3.0-or-later.
+
+## Licence
+
+Our own files are under the [GNU General Public License, version 3](LICENSE) or later. [Patches](rootfs/patches) keep the licence of the
+project they change.
+
 An independent project, not affiliated with Motorola, UBports or Canonical.
