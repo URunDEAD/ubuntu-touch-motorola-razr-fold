@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Offline checks of an image made by build-rootfs. Uses sudo only to loop-mount the image read-only
-# and to unmount it again. usage: rootfs/check-rootfs <ubuntu.img>
+# and to unmount it again. usage: [SSH_PUBKEY=none] rootfs/check-rootfs <ubuntu.img>   (none: there must be no login key)
 set -uo pipefail
 export LC_ALL=C PATH=$PATH:/usr/sbin
 top=$(cd "$(dirname "$0")/.." && pwd)
@@ -37,7 +37,7 @@ for q in 5 6; do
 done
 
 # Units
-for u in blanc-storage blanc-usb blanc-ssh blanc-dhcp blanc-serial-log blanc-coldplug; do
+for u in blanc-storage blanc-usb blanc-ssh blanc-dhcp blanc-serial-log blanc-coldplug blanc-grow; do
     systemctl --root="$m" is-enabled -q "$u.service"
     ls "$m"/usr/lib/systemd/system/*.wants/$u.service >/dev/null 2>&1; ok $? "$u.service starts at boot"
 done
@@ -49,7 +49,7 @@ for u in ssh.service ssh.socket adbd.service adbd.socket; do
 done
 grep -qx 'ConditionPathExists=/userdata/.blanc-usb-moded' "$m/usr/lib/systemd/system/usb-moded.service.d/blanc.conf"
 ok $? "usb-moded, which could start adb, is held"
-out=$(systemd-analyze verify --root="$m" --man=no --recursive-errors=no blanc-{storage,usb,ssh,dhcp,serial-log,coldplug}.service \
+out=$(systemd-analyze verify --root="$m" --man=no --recursive-errors=no blanc-{storage,usb,ssh,dhcp,serial-log,coldplug,grow}.service \
     usb-moded.service usb-moded-ssh.service lxc-android-config.service mount-android-partitions.service bluebinder.service \
     sensorfwd.service hfd-service.service repowerd.service lightdm.service apparmor.service default.target 2>&1 |
     grep -E 'blanc|cycle|deleted' | grep -v '/bluebinder.service:16: Unknown key')   # that line is UBports' own
@@ -60,8 +60,15 @@ out=$(systemd-analyze verify --root="$m" --man=no --recursive-errors=no blanc-{s
 shadow=$(raw "cat /etc/shadow"; raw "cat /var/lib/extrausers/shadow")
 [ -n "$shadow" ] && ! cut -d: -f2 <<<"$shadow" | grep -q '^\$'; ok $? "no account has a password set"
 [ "$(cut -d: -f1,2 <<<"$shadow" | grep -c ':$')" = 1 ] && grep -q '^phablet::' <<<"$shadow"; ok $? "only phablet has an empty password, as Ubuntu Touch ships it"
-ssh-keygen -lf "$m/usr/share/blanc/ssh/phablet" >/dev/null 2>&1; ok $? "a login key is installed"
-[ "$(awk '{print NF}' "$m/usr/share/blanc/ssh/phablet")" = 2 ]; ok $? "the login key has no comment"
+if [ "${SSH_PUBKEY:-}" = none ]; then
+    [ -z "$(sudo -n find "$m/usr/share/blanc/ssh" "$m/root" "$m/home" "$m/etc/skel" "$m/etc/ssh" \( -path '*/blanc/ssh/*' -o -name 'authorized_keys*' \) -type f)" ]
+    ok $? "no login key is installed"
+    [ -f "$m/usr/lib/modules/blanc/hci_vhci.ko" ]; ok $? "the Bluetooth module is installed"
+else
+    ssh-keygen -lf "$m/usr/share/blanc/ssh/phablet" >/dev/null 2>&1; ok $? "a login key is installed"
+    [ "$(awk '{print NF}' "$m/usr/share/blanc/ssh/phablet")" = 2 ]; ok $? "the login key has no comment"
+fi
+[ -x "$m/usr/sbin/resize2fs" ]; ok $? "resize2fs is there, to use the whole storage"
 for u in blanc-ssh.service usb-moded-ssh.service.d/blanc.conf; do
     l=$(grep '^ExecStart=/usr/sbin/sshd' "$m/usr/lib/systemd/system/$u")
     [[ $l == *PasswordAuthentication=no* && $l == *PermitEmptyPasswords=no* && $l == *10.15.19.82* ]]; ok $? "$u: keys only, USB address only"

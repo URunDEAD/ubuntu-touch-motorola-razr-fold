@@ -1,0 +1,12 @@
+# The installer writes a filesystem of 8 GiB. This lets it use the whole partition, and does nothing after the first start.
+[Unit]
+Description=Use the whole userdata partition
+After=blanc-storage.service local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -ec 'd=$$(findmnt -nro SOURCE --mountpoint /userdata); case "$$d" in /dev/sd*) exec resize2fs "$$d" ;; esac'
+
+[Install]
+WantedBy=multi-user.target

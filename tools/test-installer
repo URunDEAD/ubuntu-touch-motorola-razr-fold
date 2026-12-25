@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Runs release/install and release/start against a made-up phone: it must refuse wrong phones and an unconfirmed erase.
+# Contacts no phone. usage: test-installer <dir made by make-release>
+set -euo pipefail
+rel=$(realpath "$1"); work=$(mktemp -d); bad=0
+(cd "$rel" && sha256sum --quiet -c SHA256SUMS)
+tar -xzf "$rel/installer.tar.gz" -C "$work"; kit="$work/razr-fold-ubuntu-touch"
+mkdir "$work/bin"
+# The stub answers questions and records every other command.
+cat >"$work/bin/fastboot" <<'STUB'
+#!/bin/sh
+case "$1" in
+  devices) echo "TEST fastboot" ;;
+  getvar) cat "$STUB_VARS" >&2; [ "$2" != product ] || sed -n 's/^(bootloader) product/product/p' "$STUB_VARS" >&2 ;;
+  *) echo "$*" >>"$STUB_LOG" ;;
+esac
+STUB
+printf '#!/bin/sh\nexit 0\n' >"$work/bin/sudo"
+chmod +x "$work/bin/"*
+export PATH="$work/bin:$PATH" STUB_VARS="$work/vars" STUB_LOG="$work/log"
+good() {
+  printf '(bootloader) %s\n' 'product: blanc' 'securestate: flashing_unlocked:SDP' 'battery-voltage: 4300' \
+    'ro.build.fingerprint[0]: motorola/blanc_ge/blanc:16/W3WB36.' 'ro.build.fingerprint[1]: 36-123-2/a0723-edb3f:user/release-' \
+    'current-slot: b' 'slot-successful:_b: yes' 'snapshot-update-status: none' >"$STUB_VARS"
+}
+expect() { # <text that must appear> <answer typed>
+  : >"$STUB_LOG"
+  out=$("$kit/install" "$rel/userdata.img.lz4" 2>&1 <<<"$2") && { echo "FAIL  went through: $1"; bad=1; return; }
+  if grep -q "$1" <<<"$out" && [ ! -s "$STUB_LOG" ]; then echo "ok    $1"; else echo "FAIL  $1: $out"; cat "$STUB_LOG"; bad=1; fi
+}
+good; expect 'nothing was changed' no
+good; expect 'nothing was changed' ''
+good; sed -i 's/: blanc$/: other/' "$STUB_VARS"; expect 'not a Motorola Razr Fold' ERASE
+good; sed -i 's/flashing_unlocked/flashing_locked/' "$STUB_VARS"; expect 'bootloader is locked' ERASE
+good; sed -i 's/4300/3500/' "$STUB_VARS"; expect 'charge the phone' ERASE
+good; sed -i 's/36-123-2/36-200-1/' "$STUB_VARS"; expect 'but this was made for' ERASE
+good; sed -i 's/slot-successful:_b: yes/slot-successful:_b: no/' "$STUB_VARS"; expect 'unexpected slot state' ERASE
+good; sed -i 's/status: none/status: merging/' "$STUB_VARS"; expect 'an update is pending' ERASE
+# A damaged download.
+good; : >"$STUB_LOG"; echo x >"$work/short.lz4"
+out=$("$kit/install" "$work/short.lz4" 2>&1 <<<ERASE) || true
+if grep -q 'is damaged' <<<"$out" && [ ! -s "$STUB_LOG" ]; then echo "ok    a damaged download"; else echo "FAIL  a damaged download"; bad=1; fi
+# The two start files do what their names say, and nothing in the kit can write by itself.
+for f in install:blanc.trial=storage start:blanc.disk=ui; do
+  if head -c 4096 "$kit/boot/${f%%:*}.img" | grep -aq "rdinit=/blanc-init ${f#*:} "; then echo "ok    ${f%%:*}.img"; else echo "FAIL  ${f%%:*}.img"; bad=1; fi
+done
+# What the phone would unpack is what the manifest promises.
+# shellcheck source=/dev/null
+. <(grep -E '^(SIZE|SUM)=[0-9a-f]+$' "$kit/manifest")
+[ "$(lz4 -dc "$rel/userdata.img.lz4" | sha256sum | cut -d' ' -f1)" = "$SUM" ] && [ "$(lz4 -dc "$rel/userdata.img.lz4" | wc -c)" = "$SIZE" ] &&
+  echo "ok    unpacked size and sum" || { echo "FAIL  unpacked size and sum"; bad=1; }
+exit $bad

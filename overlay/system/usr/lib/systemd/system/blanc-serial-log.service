@@ -7,6 +7,9 @@ Before=shutdown.target
 Requires=blanc-usb.service
 After=blanc-usb.service
 ConditionPathExists=!/userdata/.blanc-usb-moded
+# Any computer could read it, so only in images built with a login key, or when the owner switched it on.
+ConditionPathExists=|/usr/share/blanc/ssh/phablet
+ConditionPathExists=|/userdata/.blanc-serial-log
 StartLimitIntervalSec=0
 
 [Service]

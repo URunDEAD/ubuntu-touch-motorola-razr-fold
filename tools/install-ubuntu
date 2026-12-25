@@ -2,11 +2,14 @@
 # Installs Ubuntu Touch on the phone's `userdata` partition. DESTROYS ALL USER DATA on the phone.
 # usage: ERASE_USER_DATA=yes install-ubuntu <build dir> <log dir>
 # Writes `userdata` and nothing else; `boot` stays stock, so start it with: DISK=1 tools/ram-boot-ubuntu
+#   PACKED=<userdata.img.lz4> SIZE=<bytes> SUM=<sha256> BOOTIMG=<file>   finished files; size and sum are the unpacked image's
 # Needs: phone in the bootloader, images from linux/tools/build-kernel and build-rootfs (MAKE_USERDATA=1).
 set -euo pipefail
 B="$1" LOG="$2"; HERE=$(cd "$(dirname "$0")" && pwd)
 [ "${ERASE_USER_DATA:-}" = yes ] || { echo "this erases the phone; set ERASE_USER_DATA=yes" >&2; exit 2; }
-img="$B/ut/out/userdata.img"; size=$(stat -c %s "$img"); sum=$(sha256sum "$img" | cut -d' ' -f1)
+if [ -n "${PACKED:-}" ]; then size="${SIZE:?}" sum="${SUM:?}"; else
+  img="$B/ut/out/userdata.img"; size=$(stat -c %s "$img"); sum=$(sha256sum "$img" | cut -d' ' -f1)
+fi
 [ $((size % 1048576)) = 0 ] || { echo "image size is not a whole number of MiB" >&2; exit 1; }
 sh() { python3 -I "$HERE/phone-shell" "$@"; }
 # lines <regex> <command>: only whole output lines that match, since the shell echoes the command too.

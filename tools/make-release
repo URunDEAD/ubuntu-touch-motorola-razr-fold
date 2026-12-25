@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Puts together the files of a release. Host only, needs no phone.
+# usage: make-release <build-rootfs output dir> <Image-initramfs> <empty output dir>
+# Needs an image built with SSH_PUBKEY=none and MAKE_USERDATA=1.
+set -euo pipefail
+here=$(cd "$(dirname "$0")/.." && pwd)
+[ $# = 3 ] || { echo "usage: make-release <image dir> <Image-initramfs> <output dir>" >&2; exit 2; }
+images=$(realpath "$1") kernel=$(realpath "$2") out=$(realpath -m "$3")
+mkdir -p "$out"; [ -z "$(ls -A "$out")" ] || { echo "$out is not empty" >&2; exit 1; }
+# A login key must never get into a release: whoever has its other half could log in to every phone.
+[ -z "$(debugfs -R 'ls -p /usr/share/blanc/ssh' "$images/ubuntu.img" 2>/dev/null | grep phablet)" ] || { echo "this image has a login key" >&2; exit 1; }
+work=$(mktemp -d)
+git init -q "$work/mkbootimg"
+git -C "$work/mkbootimg" fetch -q --depth=1 https://android.googlesource.com/platform/system/tools/mkbootimg 167f905b0c2bf311fedb039e8b30840176750ae8
+git -C "$work/mkbootimg" checkout -q FETCH_HEAD
+
+kit="$work/razr-fold-ubuntu-touch"
+mkdir -p "$kit/tools" "$kit/linux/tools" "$kit/boot"
+cp "$here"/release/{install,start} "$here/LICENSE" "$kit/"
+cp "$here"/tools/{ram-boot-ubuntu,install-ubuntu,update-ubuntu,phone-shell} "$kit/tools/"
+cp "$here/linux/tools/pfastboot" "$kit/linux/tools/"
+boot() { # <name> <kernel options>
+  python3 "$work/mkbootimg/mkbootimg.py" --header_version 4 --kernel "$kernel" \
+    --cmdline "rdinit=/blanc-init $2 panic=10 printk.devkmsg=on" --os_version 16.0.0 --os_patch_level 2026-05 -o "$kit/boot/$1"
+}
+boot install.img blanc.trial=storage
+boot start.img blanc.disk=ui
+{
+  echo "SIZE=$(stat -c %s "$images/userdata.img")"
+  echo "SUM=$(sha256sum "$images/userdata.img" | cut -d' ' -f1)"
+} >"$kit/manifest"
+lz4 -q -1 "$images/userdata.img" "$out/userdata.img.lz4"
+echo "PACKED_SUM=$(sha256sum "$out/userdata.img.lz4" | cut -d' ' -f1)" >>"$kit/manifest"
+zstd -q -10 -T0 "$images/ubuntu.img" -o "$out/ubuntu.img.zst"
+tar -C "$work" --owner=0 --group=0 --numeric-owner -czf "$out/installer.tar.gz" razr-fold-ubuntu-touch
+# GitHub takes files of less than 2 GiB.
+for f in "$out"/*; do [ "$(stat -c %s "$f")" -lt 2147483648 ] || { echo "$f is too large for a release" >&2; exit 1; }; done
+(cd "$out" && sha256sum -- * >"$work/sums" && mv "$work/sums" SHA256SUMS)
+ls -l "$out"; cat "$kit/manifest" "$out/SHA256SUMS"
