@@ -54,14 +54,17 @@ The image starts only as much as `STAGE` allows. A held stage can be released ov
 - No password is set or published. Ubuntu Touch ships `phablet` with an *empty* password and a rescue SSH service that accepts it.
   Both SSH services here refuse passwords. The empty password still works for `sudo` and on the phone itself until the setup wizard sets one.
 - A USB serial port (`/dev/ttyACM*` on the computer) prints the journal. It takes no input. Treat captured logs as private.
-- **ADB** is off. `sudo touch /userdata/.blanc-adb` and a restart add Ubuntu Touch's own `adbd` to the port (built, **not yet tested on the phone**).
+- **ADB** is off. `sudo touch /userdata/.blanc-adb` and a restart add Ubuntu Touch's own `adbd` to the port (copying and access control tested; **with ADB on, the first start lost the whole USB port**, see below).
   The Android container mounts its unused ADB function at the same path, so `blanc-boot adb-mount` gives `adbd` a directory of its own.
 - **File transfer (MTP)** runs next to the network. Ubuntu Touch's `mtp-server` needs a kernel function that this kernel lacks, so
   `blanc-mtp.service` runs [uMTP-Responder](https://github.com/viveris/uMTP-Responder) and adds it to the port. The computer sees the home folder
   without hidden files, and only while the screen is unlocked. If the responder ends, the network stays and the service adds it again.
   It needs [our patch](../rootfs/patches/umtp-responder-locked-storage.patch): the original only hides a locked folder from the list and still hands out
-  its files on request, and it crashes when the phone is unlocked while no computer has a session open. The patched one is **not yet tested on the phone**.
+  its files on request, and it crashes when the phone is unlocked while no computer has a session open. Tested on the locked phone: the original gives out
+  files, the patched one answers "store not available".
 - The kernel refuses the whole USB port when one of these functions is not ready. `blanc-boot` then starts it again with the network alone.
+  The kernel also turns the whole port off when a program such as `adbd` reopens its files while the port is on (`ffs_closed` in `f_fs.c`).
+  `blanc-boot` waits for the programs before it switches, and `blanc-usb-watch.service` turns the port on again whenever it is off (**to be tested**).
 - Tethering and Settings' USB options need `usb-moded` and do not work yet.
 
 ## How the image reaches the phone

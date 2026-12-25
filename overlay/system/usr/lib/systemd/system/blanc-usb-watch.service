@@ -1,0 +1,14 @@
+# See rootfs/blanc-boot/src/ffs.rs in the port's repository.
+[Unit]
+Description=Keeps the USB port on
+Requires=blanc-usb.service
+After=blanc-usb.service
+ConditionPathExists=!/userdata/.blanc-usb-moded
+
+[Service]
+ExecStart=/usr/libexec/blanc/blanc-boot usb-watch
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
