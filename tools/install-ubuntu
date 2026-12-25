@@ -2,7 +2,7 @@
 # Installs Ubuntu Touch on the phone's `userdata` partition. DESTROYS ALL USER DATA on the phone.
 # usage: ERASE_USER_DATA=yes install-ubuntu <build dir> <log dir>
 # Writes `userdata` and nothing else; `boot` stays stock, so start it with: DISK=1 tools/ram-boot-ubuntu
-# Needs: phone in the bootloader, images from build-kernel and build-rootfs (MAKE_USERDATA=1).
+# Needs: phone in the bootloader, images from linux/tools/build-kernel and build-rootfs (MAKE_USERDATA=1).
 set -euo pipefail
 B="$1" LOG="$2"; HERE=$(cd "$(dirname "$0")" && pwd)
 [ "${ERASE_USER_DATA:-}" = yes ] || { echo "this erases the phone; set ERASE_USER_DATA=yes" >&2; exit 2; }

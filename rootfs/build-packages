@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Builds the UBports and Ubuntu packages that this phone needs with our patches, each from a pinned commit.
+# Changes the system it runs on (package sources, build dependencies): use a throwaway arm64 Ubuntu 24.04, as root.
+# The result is what build-rootfs takes as LOCAL_DEBS. KEEP_SOURCE=dir keeps the patched sources there.
+# usage: rootfs/build-packages <output dir> [package]...
+set -euo pipefail
+[ $# -ge 1 ] || { echo "usage: $0 <output dir> [package]..." >&2; exit 2; }
+here=$(dirname "$(realpath "$0")"); out=$(realpath -m "$1"); shift
+# shellcheck source=/dev/null
+. /etc/os-release
+[ "$(dpkg --print-architecture) $VERSION_ID $(id -u)" = "arm64 24.04 0" ] || { echo "needs arm64 Ubuntu 24.04 and root" >&2; exit 1; }
+ub=https://gitlab.com/ubports/development/core gh=https://github.com
+export DEBIAN_FRONTEND=noninteractive LC_ALL=C
+DEB_BUILD_OPTIONS="nocheck parallel=$(nproc)"; export DEB_BUILD_OPTIONS
+
+# name, repository, commit, patch, packages to keep, and for repositories with only a debian directory the upstream source
+packages() { cat <<LIST
+mir-android2-platform $ub/hybris-support/mir-android2-platform.git 72f96d2f69adcd1856295c36ee55ac03ad2860c5 mir-android2-panel-switch mir1-client-platform-android2-5,mir1-graphics-drivers-android2,mir1-platform-graphics-android2-16
+qtmir $ub/qtmir.git 59ab05730c8ff2e0fa253fcace67e9d9f7633a41 qtmir-foldable-panels libqt5mir1server1,qtmir-qt5-mir1,qml-module-qtmir0.1
+qtubuntu $ub/qtubuntu.git b4f0209c3d7dd59c66755927418a544722850824 qtubuntu-refresh-rate qtubuntu-android,qtubuntu-qt6
+biometryd $ub/biometryd.git b6cff1905441317652cb65725ed8c726ea742c4c - biometryd-bin,libbiometry2,qml-module-biometryd,qml6-module-biometryd
+gst-hybris $ub/hybris-support/gst-hybris.git 528e358336f64a4221313a1e97c18108c0e0bd2c gst-hybris-unknown-color-formats gst-hybris
+pulseaudio-modules-droid $ub/packaging/pulseaudio-modules-droid.git 8933dc09644256f610c631d04a331b1126c2ac1b pulseaudio-modules-droid-aidl-capture pulseaudio-modules-droid-30 $gh/mer-hybris/pulseaudio-modules-droid.git 2bffd33f7927809e0444cccd50a455a0a34b3195
+sensorfw $ub/packaging/sensorfw.git 7054f04f45f44744b67ee4ac4a79fd2d87c5f8a3 sensorfw-hinge-angle sensorfw-qt5,libsensorfw-qt5-hidl,libsensorfw-qt5-plugins $gh/sailfishos/sensorfw.git b37c5b467e8be554066dfd1c4138dbff8eec77b3
+umtp-responder ubuntu 1.3.10-1build1 umtp-responder-locked-storage umtp-responder
+LIST
+}
+
+apt_ready() {
+    [ ! -e /etc/apt/sources.list.d/ubports.list ] || return 0
+    apt-get update -q; apt-get install -y -q --no-install-recommends ca-certificates git build-essential devscripts equivs quilt
+    install -D -m644 "$here/ubports-archive-keyring.gpg" /usr/share/keyrings/ubports-archive-keyring.gpg
+    echo "deb [signed-by=/usr/share/keyrings/ubports-archive-keyring.gpg] https://repo.ubports.com/ 24.04-2.x main" >/etc/apt/sources.list.d/ubports.list
+    printf 'Package: *\nPin: release o=UBports,a=24.04-2.x\nPin-Priority: 2000\n' >/etc/apt/preferences.d/ubports
+    echo "deb-src http://ports.ubuntu.com/ubuntu-ports noble main universe" >/etc/apt/sources.list.d/sources.list
+    apt-get update -q
+}
+fetch() { # <repository> <commit> <directory>
+    git init -q "$3"
+    git -C "$3" fetch -q --depth=1 "$1" "$2"; git -C "$3" checkout -q --detach "$2"
+    git -C "$3" submodule update -q --init --depth=1; rm -rf "$3/.git"
+}
+build() { # the columns of the list
+    local name=$1 repo=$2 commit=$3 patch=$4 keep=$5 upstream=${6:-} upstream_commit=${7:-}
+    local work; work=$(mktemp -d); cd "$work"
+    if [ "$repo" = ubuntu ]; then apt-get source -q "$name=$commit"; mv "$name"-*/ src
+    elif [ -n "$upstream" ]; then
+        fetch "$upstream" "$upstream_commit" src; fetch "$repo" "$commit" packaging
+        rm -rf src/debian; mv packaging/debian src/
+    else fetch "$repo" "$commit" src; fi
+    if [ "$patch" != - ]; then
+        # A package that brings patches of its own gets ours as the last one.
+        if [ -f src/debian/patches/series ]; then
+            cp "$here/patches/$patch.patch" src/debian/patches/; echo "$patch.patch" >>src/debian/patches/series
+        else patch -s -p1 -d src <"$here/patches/$patch.patch"; fi
+    fi
+    if [ -f src/debian/patches/series ]; then
+        (cd src; QUILT_PATCHES=debian/patches quilt push -a -q; rm -rf .pc debian/patches)
+    fi
+    mkdir -p src/debian/source; echo "3.0 (native)" >src/debian/source/format
+    sed -i '1s/(\([^)]*\))/(\1+blanc1)/' src/debian/changelog
+    (cd src; mk-build-deps -i -r -t 'apt-get -y -q --no-install-recommends' debian/control >"$work/deps.log" 2>&1 || { tail -30 "$work/deps.log"; exit 1; }
+        rm -f ./*-build-deps_*; dpkg-buildpackage -b -uc -us -d)
+    local p; for p in ${keep//,/ }; do cp "$work/$p"_*.deb "$out/"; done
+    if [ -n "${KEEP_SOURCE:-}" ]; then mkdir -p "$KEEP_SOURCE"; mv src "$KEEP_SOURCE/$name"; fi
+    cd "$out"; rm -rf "$work"
+}
+
+mkdir -p "$out"; apt_ready
+wanted=("$@"); [ $# -gt 0 ] || mapfile -t wanted < <(packages | cut -d' ' -f1)
+for name in "${wanted[@]}"; do
+    line=$(packages | grep "^$name ") || { echo "unknown package $name" >&2; exit 2; }
+    echo "== $name"
+    # shellcheck disable=SC2086 # the columns are meant to be split
+    build $line
+done
+ls -l "$out"

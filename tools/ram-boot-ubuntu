@@ -3,10 +3,11 @@
 # usage: ram-boot-ubuntu <build dir> <storage|container|ui> <log dir>
 #   TRIAL=1   sends userdata.img (build-rootfs with MAKE_USERDATA=1) and runs it like an installed system
 #   DISK=1    starts the system that tools/install-ubuntu wrote; sends nothing
-# Needs: phone in the bootloader, images from build-kernel (with initramfs) and build-rootfs .
+# Needs: phone in the bootloader, images from linux/tools/build-kernel (with initramfs) and build-rootfs.
 set -euo pipefail
 B="$1" STAGE="$2" LOG="$3"; HERE=$(cd "$(dirname "$0")" && pwd)
 case $STAGE in storage|container|ui) ;; *) echo "unknown stage" >&2; exit 2 ;; esac
+[ -x "$HERE/../linux/tools/pfastboot" ] || { echo "linux/ is empty, run: git submodule update --init" >&2; exit 1; }
 [ "${TRIAL:-0}" = 1 ] && MODE=trial FILE=userdata || MODE=ram FILE=ubuntu
 [ "${DISK:-0}" = 1 ] && MODE=disk
 PHONE=172.16.42.1; MAC=02:00:00:00:42:02; stamp=$(date +%H%M%S)
@@ -17,7 +18,7 @@ python3 "$B/kernel/tools/mkbootimg/mkbootimg.py" --header_version 4 --kernel "$B
 fastboot getvar all > "$LOG/before-$stamp.txt" 2>&1
 grep -q 'snapshot-update-status: none' "$LOG/before-$stamp.txt" || { echo "an update is pending, stopping" >&2; exit 1; }
 grep -qE 'slot-successful:_b: yes' "$LOG/before-$stamp.txt" && grep -q 'current-slot: b' "$LOG/before-$stamp.txt" || { echo "unexpected slot state, stopping" >&2; exit 1; }
-"$HERE/pfastboot" boot "$bootimg"
+"$HERE/../linux/tools/pfastboot" boot "$bootimg"
 iface() { ip -o link | awk -F': ' -v m="$MAC" 'index($0,m){print $2}'; }
 # An installed system needs nothing more from here; it brings its own USB network and SSH.
 if [ $MODE = disk ]; then

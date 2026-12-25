@@ -156,7 +156,7 @@ If the guard cannot protect every partition, it fails, and neither the Android m
 To allow a partition, list its name in `/usr/share/blanc/write-allow` in the overlay. Do not do this without a backup of that partition.
 
 **Slot flags:** the bootloader counts failed starts of a slot that is not marked successful and may then switch slots, which
-[safety.md](safety.md) forbids. Check `slot-successful` and `slot-retry-count` with `getvar all` before and after each test.
+[safety.md](https://github.com/URunDEAD/linux-motorola-razr-fold/blob/main/docs/safety.md) forbids. Check `slot-successful` and `slot-retry-count` with `getvar all` before and after each test.
 
 ## Display, sensors, Bluetooth, sound
 

@@ -57,7 +57,7 @@ impl Cable {
 
 /// The new state of the power key, if these input events (struct input_event, 24 bytes each) change it.
 fn power_key(events: &[u8]) -> Option<bool> {
-    events.chunks_exact(24).rev().find_map(|e| {
+    events.as_chunks::<24>().0.iter().rev().find_map(|e| {
         let (kind, code) = (u16::from_ne_bytes([e[16], e[17]]), u16::from_ne_bytes([e[18], e[19]]));
         let value = i32::from_ne_bytes([e[20], e[21], e[22], e[23]]);
         (kind == 1 && code == KEY_POWER).then_some(value != 0)

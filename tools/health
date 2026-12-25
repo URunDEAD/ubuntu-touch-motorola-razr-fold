@@ -3,8 +3,8 @@
 # In rare starts the sensor part of the audio DSP is missing; then the camera, folding and sensors are
 # missing too. blanc-sensors.service repairs that within about a minute. See docs/rootfs.md, "Known faults". Changes nothing.
 bad=0
-a() { lxc-attach -n android -- "/system/bin/$@" 2>/dev/null; }
-check() { if [ "$2" "$3" "$4" ]; then echo "ok    $1"; else echo "FAIL  $1 ($2)"; bad=1; fi; }
+a() { p=$1; shift; lxc-attach -n android -- "/system/bin/$p" "$@" 2>/dev/null; }
+check() { if test "$2" "$3" "$4"; then echo "ok    $1"; else echo "FAIL  $1 ($2)"; bad=1; fi; }
 check "no failed units" "$(systemctl --failed --no-legend | wc -l)" = 0
 check "display service active" "$(systemctl is-active lightdm)" = active
 services=$(a service list)

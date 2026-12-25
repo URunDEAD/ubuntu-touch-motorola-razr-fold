@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Every check that needs no phone and no image. GitHub runs the same file. usage: tools/check
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[ -x linux/tools/check-private ] || { echo "linux/ is empty, run: git submodule update --init" >&2; exit 1; }
+echo "== private data"; linux/tools/check-private --all
+echo "== scripts"
+mapfile -t scripts < <(git ls-files -s | awk -F'\t' '$1 ~ /^100755/ {print $2}' | while read -r f; do head -1 "$f" | grep -qE '^#!.*(ba|/)sh' && echo "$f"; done || true)
+shellcheck -S warning -e SC2010,SC2155,SC2319 "${scripts[@]}"
+for c in rootfs/{absent-services,blanc-boot,connectivity-native,display-rate,input,panel-switch,shared-secret} initramfs/blanc-init; do
+    echo "== $c"; (cd "$c"; cargo clippy -q --locked -- -D warnings)
+done
+for c in rootfs/{blanc-boot,input} initramfs/blanc-init; do
+    echo "== tests of $c"; (cd "$c"; cargo test -q --locked --target x86_64-unknown-linux-gnu)
+done
+echo "== displays and pen, simulated"; rootfs/panel-switch/tests/run
+echo "all checks passed"

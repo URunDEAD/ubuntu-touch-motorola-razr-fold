@@ -1,0 +1,20 @@
+# main only takes merges from this repository's own dev branch. Runs the version of this file that is on main,
+# so a pull request cannot change the rule, and never touches the pull request's code.
+name: From dev
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited]
+permissions: {}
+jobs:
+  from-dev:
+    name: from dev
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          SOURCE: ${{ github.event.pull_request.head.repo.full_name }}:${{ github.head_ref }}
+          WANTED: ${{ github.repository }}:dev
+        run: |
+          echo "from $SOURCE, wanted $WANTED"
+          [ "$SOURCE" = "$WANTED" ]
