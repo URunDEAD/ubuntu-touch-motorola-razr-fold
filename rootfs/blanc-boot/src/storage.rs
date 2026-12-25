@@ -134,12 +134,16 @@ fn scratch(at: &str, size: &str) -> io::Result<()> {
     mount("blanc", at, "tmpfs", libc::MS_NOSUID | libc::MS_NODEV, &format!("size={size},mode=0771"))
 }
 
-pub fn run() -> io::Result<()> {
-    // First, so that running this by mistake on a computer stops here.
-    let suffix = slot_suffix(
+pub fn running_slot() -> io::Result<String> {
+    slot_suffix(
         &fs::read_to_string("/proc/bootconfig").unwrap_or_default(),
         &fs::read_to_string("/proc/cmdline").unwrap_or_default(),
-    )?;
+    )
+}
+
+pub fn run() -> io::Result<()> {
+    // First, so that running this by mistake on a computer stops here.
+    let suffix = running_slot()?;
     fs::create_dir_all(RUN)?;
     let disks = disks()?;
     guard(&disks)?;

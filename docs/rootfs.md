@@ -94,6 +94,12 @@ data are kept on `userdata`.
   After the first start, `resize2fs` on the mounted partition made the whole 440 GiB available.
 - Failed starts go to the bootloader, not to a plain restart, because Android is no longer there to come back to. `EXTRA_CMDLINE=blanc.failsafe`
   also restarts an installed system into the bootloader after 20 minutes unless `/run/blanc-keep` exists. A kernel panic still restarts normally.
+- **Restarts while `boot` is stock:** right before a restart, `/usr/lib/systemd/system-shutdown/blanc` looks at the running slot's `boot`. If it does not
+  start Ubuntu Touch, a plain restart and one into the recovery go to the bootloader, so neither Android nor its recovery gets to offer a reset.
+  Forced restarts (`reboot -f`, holding the power key, a kernel panic) do not pass through it.
+- **"Reset phone" in Settings:** Ubuntu Touch writes `format data` into `/cache/recovery/ubuntu_command` and would restart into its own recovery, which this
+  port does not have. `blanc_system_image.py` makes that an ordinary restart, and `blanc-init` erases `user-data`, `system-data`, `android-data` and the
+  switch files before it mounts anything. The root image stays. An interrupted reset is finished at the next start.
 - *Step 2, also `boot`:* the phone starts Ubuntu Touch by itself. The way back then also needs the stock `boot` image.
 
 **Updating an installed system.** `tools/update-ubuntu <ubuntu.img>` replaces the system image over USB and keeps `/home`, settings and Android's
@@ -232,6 +238,8 @@ The inner panel is mounted sideways: its left edge is the phone's top. Android h
 
 - Touchscreen and pen count in the upright position. `71-blanc.rules` turns them with `LIBINPUT_CALIBRATION_MATRIX`.
 - The motion sensors must match the panel: `sensord.conf.d/40-blanc.conf` turns accelerometer and magnetometer.
+- The camera driver gives a generic Android only two cameras. `ro.vendor.qti.va_aosp.support=1` (in `avf_qcvm_manager.rc`), which stock Android
+  sets too, brings back all seven devices: the joined rear camera (0.5x to 10x), its three lenses, and both front cameras.
 - The cameras report their angle from the upright position. `avf_qcvm_manager.rc` sets `aal.camera.orientations.*`, which turns the
   viewfinder, photos and videos. Checked on photos: 90 (rear) and 270 (front) degrees when upright, as the sensors require.
 - `blanc.yaml`: upright is "inverted portrait", and an app's "portrait" is mapped to it.

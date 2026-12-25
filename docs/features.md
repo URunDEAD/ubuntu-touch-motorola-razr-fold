@@ -69,7 +69,7 @@ part named in the row was measured and the rest was not.
 | Online charging | partial (charger and level are reported; charging was not timed) |
 | Wireless charging | todo |
 | Recovery image | todo |
-| Reset to factory defaults | todo |
+| Reset to factory defaults | works (ordered the way Settings does it, not by its button; while `boot` is stock the computer has to start the phone again) |
 | SD card storage | n/a (no slot) |
 | RTC time | works (first offset taken from Android) |
 | Shutdown / Reboot | partial (restart works; shutdown not tested) |
@@ -143,7 +143,7 @@ Evidence is what stock Android exposes on the phone. It shows the hardware is th
 | Pen: button | todo | one button documented; the driver declares three codes |
 | Pen on the cover display | todo | second stylus device; Motorola documents pen support on both displays |
 | Touch strip or touchpad mode | todo | `moto_foldable_touchpad`; purpose to confirm |
-| All rear and front cameras | todo | 7 camera HAL devices, some may be logical |
+| All rear and front cameras | partial | Main, telephoto (above about 3x zoom) and both front cameras take photos. The ultrawide needs zoom below 1x, which Ubuntu Touch's camera interface does not offer. The pictures were not looked at |
 | Fingerprint reader | partial (service and driver talk to each other; no finger enrolled) | in the power key |
 | Face unlock | todo | face HAL and feature flag |
 | eSIM | todo | eUICC feature flags |

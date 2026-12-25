@@ -8,6 +8,7 @@
 
 mod boot;
 mod modules;
+mod reset;
 
 use std::ffi::CString;
 use std::fs::{self, File};

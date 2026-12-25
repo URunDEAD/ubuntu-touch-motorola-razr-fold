@@ -1,0 +1,4 @@
+#!/bin/sh
+# systemd runs this right before it restarts the phone or switches it off.
+[ "$1" = reboot ] || exit 0
+exec /usr/libexec/blanc/blanc-boot restart-guard

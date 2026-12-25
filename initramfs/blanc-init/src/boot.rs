@@ -255,6 +255,7 @@ fn switch(mode: Mode, stage: &str, guarded: bool) -> io::Result<()> {
         } else {
             mount_installed(AT)?;
         }
+        check("reset", crate::reset::run(Path::new(AT)));
         // Read-only, as on every Ubuntu Touch phone: what must change is listed in writable-paths.
         run(&["mount", "-t", "ext4", "-o", "loop,ro", &format!("{AT}/{INSTALLED}"), ROOT])?;
         mount(AT, &format!("{ROOT}/userdata"), "", libc::MS_MOVE, "")?;

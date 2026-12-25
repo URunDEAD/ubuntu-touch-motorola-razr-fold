@@ -8,3 +8,8 @@ on init
     setprop aal.camera.orientations.0 0
     setprop aal.camera.orientations.1 0
     setprop aal.camera.orientations.2 0
+
+    # The camera driver shows a generic Android only two cameras. This is how Motorola's own Android names
+    # itself, and it gets all five lenses, the rear ones also joined into one camera that zooms across them.
+    # Bluetooth, cnd and xtra-daemon read it too.
+    setprop ro.vendor.qti.va_aosp.support 1
