@@ -20,3 +20,8 @@ on init
 
     # Shows the switch for wireless displays (Miracast) in Settings, Brightness & Display.
     setprop ubuntu.widi.supported 1
+
+on post-fs-data
+    # Stored fingers. On Android vold makes this folder, but that fails here without SELinux.
+    mkdir /data/vendor_de/0 0771 root root
+    mkdir /data/vendor_de/0/fpdata 0700 system system
