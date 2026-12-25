@@ -56,7 +56,7 @@ part named in the row was measured and the rest was not.
 | Feature | Status |
 |---|---|
 | Boot into UI | works |
-| Hardware video playback | partial (6 of 7 runs played to the end, 1 did not start; picture not looked at) |
+| Hardware video playback | works (25 of 25 runs, and 20 of 20 with a broken plugin list, which used to stop playback; picture not looked at) |
 
 ### Misc
 
@@ -113,6 +113,7 @@ part named in the row was measured and the rest was not.
 | Feature | Status |
 |---|---|
 | MTP access | works (200 MB copied both ways without a difference, about 20 MB/s). No access while locked, tested with a client that asks directly |
+| Internet over USB for the computer | partial (works with a simulated network; off by default; not tried with Wi-Fi or a SIM) |
 | ADB access | works, off by default (60 MB both ways without a difference; a computer needs permission on the phone, the dialog there is not tested) |
 | Wired external monitor | todo (DisplayPort over USB-C, connector `DP-1` present) |
 

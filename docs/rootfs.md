@@ -66,7 +66,10 @@ The image starts only as much as `STAGE` allows. A held stage can be released ov
   The kernel also turns the whole port off when a program such as `adbd` reopens its files while the port is on (`ffs_closed` in `f_fs.c`).
   `blanc-boot` waits for the programs before it switches, and `blanc-usb-watch.service` turns the port on again whenever it is off, and adds functions
   again that were left out. Before that, one start with ADB on lost USB until the next restart, because MTP and ADB joined the port 0.1 s apart.
-- Tethering and Settings' USB options need `usb-moded` and do not work yet.
+- **Internet for the computer** is off. `sudo touch /userdata/.blanc-share` and `sudo systemctl restart blanc-dhcp blanc-share` switch it on; removing the
+  file and the same command switch it off. The phone then is the computer's way to the internet and answers its name lookups, and nobody outside
+  reaches the computer. Tested with a simulated network behind the phone (300 MB at 46 MB/s), not yet with Wi-Fi or a SIM.
+- Settings' USB options need `usb-moded` and do not work.
 
 ## How the image reaches the phone
 
@@ -277,6 +280,9 @@ It also served the capacitive proximity pads, case magnet and palm detection, wh
 Input device numbers change between starts. Find devices by name.
 
 ## Known faults
+
+**Videos stop playing (fixed).** All programs share GStreamer's cached list of plugins. A program that cannot see Android's decoders sometimes writes it
+anew without them, and a media service started after that played nothing (0 of 20). `media-hub` now ignores that list: 20 of 20 with the broken one in place.
 
 **Rare start without sensors and camera** (seen twice, in roughly 80 starts; the second time `blanc-sensors.service` repaired it by itself, 61 s after the start). The sensor part of the audio DSP does not come up:
 `sscrpcd` repeats "No domains available", the camera driver waits forever for the DSP, and `MotFlip_LID` is missing. The rest works.

@@ -1,0 +1,16 @@
+# See rootfs/blanc-boot/src/share.rs in the port's repository. Off until the file below exists; it replaces blanc-dhcp.service.
+[Unit]
+Description=Internet for the computer on the USB port
+ConditionPathExists=/userdata/.blanc-share
+ConditionPathExists=!/userdata/.blanc-usb-moded
+Requires=blanc-usb.service
+After=blanc-usb.service blanc-dhcp.service NetworkManager.service
+
+[Service]
+ExecStart=/usr/libexec/blanc/blanc-boot share
+ExecStopPost=/usr/libexec/blanc/blanc-boot share-stop
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

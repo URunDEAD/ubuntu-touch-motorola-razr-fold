@@ -5,6 +5,7 @@
 //! `sensors` repairs a start in which the sensor DSP did not come up.
 //! `usb` brings up a USB network and log console, `usb-watch` keeps the port on. `mtp` adds file transfer to it, `mtp-stop` removes it.
 //! `adb-mount`, `adb` and `adb-stop` do the same around Ubuntu Touch's own adbd.
+//! `share` gives the computer on the USB port the phone's internet connection, `share-stop` ends that.
 //! `lp <super image> <a|b>` lists a slot's logical partitions; it changes nothing.
 
 mod adb;
@@ -15,6 +16,7 @@ mod lp;
 mod mtp;
 mod ramcopy;
 mod sensors;
+mod share;
 mod storage;
 mod usb;
 
@@ -54,10 +56,12 @@ fn main() {
         ["adb-mount"] => adb::mount(),
         ["adb"] => adb::start(),
         ["adb-stop"] => adb::stop(),
+        ["share"] => share::run(),
+        ["share-stop"] => share::stop(),
         ["mtp"] => mtp::run(),
         ["mtp-stop"] => mtp::stop(),
         ["lp", image, slot @ ("a" | "b")] => list(image, slot),
-        _ => Err(io::Error::other("usage: blanc-boot storage | clock | sensors | usb | usb-watch | mtp | mtp-stop | adb-mount | adb | adb-stop | lp <super image> <a|b>")),
+        _ => Err(io::Error::other("usage: blanc-boot storage | clock | sensors | usb | usb-watch | share | share-stop | mtp | mtp-stop | adb-mount | adb | adb-stop | lp <super image> <a|b>")),
     };
     if let Err(e) = r {
         log(&format!("failed: {e}"));

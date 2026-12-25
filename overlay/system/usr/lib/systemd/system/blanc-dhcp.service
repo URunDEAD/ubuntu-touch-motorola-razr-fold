@@ -7,6 +7,8 @@ Before=shutdown.target
 Requires=blanc-usb.service
 After=blanc-usb.service
 ConditionPathExists=!/userdata/.blanc-usb-moded
+# Then blanc-share.service does this.
+ConditionPathExists=!/userdata/.blanc-share
 StartLimitIntervalSec=0
 
 [Service]

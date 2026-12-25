@@ -25,7 +25,7 @@ pub fn wait_for(path: &str, secs: u64) -> bool {
     true
 }
 
-fn ip(args: &[&str]) -> io::Result<()> {
+pub fn ip(args: &[&str]) -> io::Result<()> {
     let s = Command::new("/usr/sbin/ip").args(args).status()?;
     if s.success() { Ok(()) } else { Err(io::Error::other(format!("ip {args:?}: {s}"))) }
 }
