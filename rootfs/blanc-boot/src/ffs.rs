@@ -62,9 +62,24 @@ fn bind() -> io::Result<()> {
     fs::write(port(), usb::UDC)
 }
 
+/// Exists while the function is meant to be part of the gadget.
+fn wanted(name: &str) -> String {
+    format!("/run/blanc/wanted/{name}")
+}
+
 /// Adds the function to the gadget or removes it. The computer sees the phone reconnect.
 pub fn attach(name: &str, on: bool) -> io::Result<()> {
     let _lock = lock()?;
+    fs::create_dir_all("/run/blanc/wanted")?;
+    if on {
+        fs::write(wanted(name), "")?;
+    } else {
+        let _ = fs::remove_file(wanted(name));
+    }
+    switch(name, on)
+}
+
+fn switch(name: &str, on: bool) -> io::Result<()> {
     let link = format!("{}/configs/c.1/ffs.{name}", usb::GADGET);
     if Path::new(&link).exists() == on {
         return Ok(());
@@ -76,14 +91,28 @@ pub fn attach(name: &str, on: bool) -> io::Result<()> {
     if Path::new(&link).exists() == on { Ok(()) } else { Err(io::Error::other(format!("the kernel did not accept {name}"))) }
 }
 
+/// A function that is wanted and ready but was left out in an emergency.
+fn missing() -> Option<String> {
+    let mut names = fs::read_dir("/run/blanc/wanted").ok()?.flatten().map(|e| e.file_name().to_string_lossy().into_owned());
+    names.find(|n| {
+        let ready = fs::read_to_string(format!("{}/functions/ffs.{n}/ready", usb::GADGET));
+        !Path::new(&format!("{}/configs/c.1/ffs.{n}", usb::GADGET)).exists() && ready.is_ok_and(|r| r.trim() == "1")
+    })
+}
+
 /// Turns the port on again whenever it is off, whatever the reason. Does not end.
 pub fn watch() -> io::Result<()> {
     let mut state = File::open(format!("/sys/class/udc/{}/state", usb::UDC))?;
+    // Each attempt interrupts the network for a moment, so their number is limited.
+    let mut attempts = 0;
     loop {
         {
             let _lock = lock()?;
             if fs::read_to_string(port())?.trim().is_empty() {
                 log(&format!("USB: the port was off, turning it on: {:?}", bind()));
+            } else if let Some(name) = missing().filter(|_| attempts < 10) {
+                attempts += 1;
+                log(&format!("USB: adding {name} again: {:?}", switch(&name, true)));
             }
         }
         // Reading arms the notification. The time limit is for changes that send none.

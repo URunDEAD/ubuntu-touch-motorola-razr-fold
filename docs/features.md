@@ -113,7 +113,7 @@ part named in the row was measured and the rest was not.
 | Feature | Status |
 |---|---|
 | MTP access | works (200 MB copied both ways without a difference, about 20 MB/s). No access while locked, tested with a client that asks directly |
-| ADB access | works after a start, 60 MB both ways without a difference; switching it on for every start is being fixed |
+| ADB access | works, off by default (60 MB both ways without a difference; a computer needs permission on the phone, the dialog there is not tested) |
 | Wired external monitor | todo (DisplayPort over USB-C, connector `DP-1` present) |
 
 ### Not on the list, but tested

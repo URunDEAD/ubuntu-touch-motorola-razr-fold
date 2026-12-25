@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs on the phone as root, about a minute after start. Shows whether the vendor drivers came up.
 # In rare starts the sensor part of the audio DSP is missing; then the camera, folding and sensors are
-# missing too. Restarting the driver did not help, restarting the phone did. See docs/rootfs.md, "Known faults". Changes nothing.
+# missing too. blanc-sensors.service repairs that within about a minute. See docs/rootfs.md, "Known faults". Changes nothing.
 bad=0
 a() { lxc-attach -n android -- "/system/bin/$@" 2>/dev/null; }
 check() { if [ "$2" "$3" "$4" ]; then echo "ok    $1"; else echo "FAIL  $1 ($2)"; bad=1; fi; }
@@ -12,5 +12,6 @@ for s in camera.provider.ICameraProvider sensors.ISensors/ gnss.IGnss/ composer3
     check "driver $s" "$(echo "$services" | grep -c "$s")" -ge 1
 done
 check "fold switch present" "$(cat /sys/class/input/input*/name | grep -c MotFlip_LID)" -ge 1
-check "sensor DSP reachable" "$(a logcat -d | grep -ac 'sscrpcd.*No domains')" -lt 10
+# Only the last minute: blanc-sensors may have repaired an earlier fault.
+check "sensor DSP reachable" "$(a logcat -d -T "$(date -u -d '-60 sec' '+%m-%d %H:%M:%S.000')" | grep -ac 'sscrpcd.*No domains')" -lt 10
 exit $bad

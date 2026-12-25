@@ -54,8 +54,8 @@ The image starts only as much as `STAGE` allows. A held stage can be released ov
 - No password is set or published. Ubuntu Touch ships `phablet` with an *empty* password and a rescue SSH service that accepts it.
   Both SSH services here refuse passwords. The empty password still works for `sudo` and on the phone itself until the setup wizard sets one.
 - A USB serial port (`/dev/ttyACM*` on the computer) prints the journal. It takes no input. Treat captured logs as private.
-- **ADB** is off. `sudo touch /userdata/.blanc-adb` and a restart add Ubuntu Touch's own `adbd` to the port (copying and access control tested; **with ADB on, the first start lost the whole USB port**, see below).
-  The Android container mounts its unused ADB function at the same path, so `blanc-boot adb-mount` gives `adbd` a directory of its own.
+- **ADB** is off. `sudo touch /userdata/.blanc-adb` and a restart add Ubuntu Touch's own `adbd` to the port (tested: copying, access control, crashes of `adbd`, starts).
+  usb-moded's `adbd-prepare.service` is off: it mounts the function named `adb`, which belongs to the Android container's own gadget.
 - **File transfer (MTP)** runs next to the network. Ubuntu Touch's `mtp-server` needs a kernel function that this kernel lacks, so
   `blanc-mtp.service` runs [uMTP-Responder](https://github.com/viveris/uMTP-Responder) and adds it to the port. The computer sees the home folder
   without hidden files, and only while the screen is unlocked. If the responder ends, the network stays and the service adds it again.
@@ -64,7 +64,8 @@ The image starts only as much as `STAGE` allows. A held stage can be released ov
   files, the patched one answers "store not available".
 - The kernel refuses the whole USB port when one of these functions is not ready. `blanc-boot` then starts it again with the network alone.
   The kernel also turns the whole port off when a program such as `adbd` reopens its files while the port is on (`ffs_closed` in `f_fs.c`).
-  `blanc-boot` waits for the programs before it switches, and `blanc-usb-watch.service` turns the port on again whenever it is off (**to be tested**).
+  `blanc-boot` waits for the programs before it switches, and `blanc-usb-watch.service` turns the port on again whenever it is off, and adds functions
+  again that were left out. Before that, one start with ADB on lost USB until the next restart, because MTP and ADB joined the port 0.1 s apart.
 - Tethering and Settings' USB options need `usb-moded` and do not work yet.
 
 ## How the image reaches the phone
@@ -277,7 +278,7 @@ Input device numbers change between starts. Find devices by name.
 
 ## Known faults
 
-**Rare start without sensors and camera** (seen once, in about 45 starts; not in 25 starts in a row afterwards). The sensor part of the audio DSP does not come up:
+**Rare start without sensors and camera** (seen twice, in roughly 80 starts; the second time `blanc-sensors.service` repaired it by itself, 61 s after the start). The sensor part of the audio DSP does not come up:
 `sscrpcd` repeats "No domains available", the camera driver waits forever for the DSP, and `MotFlip_LID` is missing. The rest works.
 Restarting the camera driver did not help; restarting the phone did. The cause is unknown. Ruled out:
 
