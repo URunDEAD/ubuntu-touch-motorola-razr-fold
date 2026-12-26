@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="io.github.urundead.blanc.gestures" path="/io/github/urundead/blanc/gestures/">
+    <key type="b" name="chop-for-torch">
+      <default>false</default>
+      <summary>Switch the torch with two chops</summary>
+      <description>blanc-chop.service follows this key.</description>
+    </key>
+  </schema>
+</schemalist>

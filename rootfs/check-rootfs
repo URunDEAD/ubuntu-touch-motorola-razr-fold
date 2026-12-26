@@ -18,7 +18,8 @@ ok 0 "mounts read-only"
 lib="$m/usr/lib/aarch64-linux-gnu"
 grep -aq QTMIR_SENSOR_AXES "$lib/libqt5mir1server.so.1" && grep -aq "primary display moves" "$lib/mir1/server-platform/graphics-android2.so.16"
 ok $? "the display packages contain the patches for folding"
-grep -aq io.github.urundead.blanc.power "$m/usr/share/glib-2.0/schemas/gschemas.compiled"; ok $? "the setting for reverse charging is known"
+d=0; for k in power gestures; do grep -aq "io.github.urundead.blanc.$k" "$m/usr/share/glib-2.0/schemas/gschemas.compiled" || d=1; done
+ok $d "our own settings are known"
 
 # Every overlay file is present and unchanged, owned by root, and not writable by others.
 d=0

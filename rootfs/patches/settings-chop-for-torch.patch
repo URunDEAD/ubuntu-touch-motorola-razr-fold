@@ -1,0 +1,49 @@
+Base: the lomiri-system-settings package in the root filesystem that sources.txt names.
+A switch for the torch gesture. rootfs/chop follows the setting.
+
+--- a/usr/share/lomiri-system-settings/qml-plugins/gestures/PageComponent.qml
++++ b/usr/share/lomiri-system-settings/qml-plugins/gestures/PageComponent.qml
+@@ -39,6 +39,11 @@
+         schema.id: "com.lomiri.touch.system"
+     }
+ 
++    GSettings {
++        id: chopSettings
++        schema.id: "io.github.urundead.blanc.gestures"
++    }
++
+     Flickable {
+         id: gesturesFlickable
+         anchors.fill: parent
+@@ -87,6 +92,31 @@
+                 showDivider: true
+             }
+ 
++            SettingsListItems.Standard {
++                text: "Chop for torch"
++                Switch {
++                    objectName: "chopForTorch"
++                    property bool serverChecked: chopSettings.chopForTorch
++                    onServerCheckedChanged: checked = serverChecked
++                    Component.onCompleted: checked = serverChecked
++                    onTriggered: chopSettings.chopForTorch = checked
++                }
++                showDivider: false
++            }
++
++            Label {
++                anchors {
++                    left: parent.left
++                    right: parent.right
++                    leftMargin: units.gu(2)
++                    rightMargin: units.gu(2)
++                }
++                text: "Make two quick chopping motions with the phone to switch the torch on or off."
++                wrapMode: Text.WordWrap
++            }
++
++            ListItem.ThinDivider {}
++
+             // edge drag with setting for changing the corresponding gsetting
+             SettingsItemTitle {
+                 text: i18n.tr("Edge drag areas width:")

@@ -146,7 +146,8 @@
 | Fast wired charging | 🧪 |
 | Desktop mode on an external display | ❌ |
 | Barometer, compass, step counter | 🧪 |
-| Lift, flip and chop gestures | ❌ |
+| Chop for torch | 🧪 |
+| Lift and flip gestures | ❌ |
 | Two-cell battery reporting | ✅ |
 | AI key | 🧪 |
 | Phone case detection | ❌ |

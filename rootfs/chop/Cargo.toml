@@ -1,0 +1,12 @@
+[package]
+name = "blanc-chop"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Switches the torch of the Motorola Razr Fold with two chops"
+
+[profile.release]
+panic = "abort"
+lto = true
+opt-level = "s"
+strip = true

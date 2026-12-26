@@ -18,6 +18,7 @@ Everything above the kernel. The system can run from memory (route A) or install
 | `shared-secret` | [Rust program](../rootfs/shared-secret): makes the key that the fingerprint reader needs, once per start |
 | `display-rate` | [Rust program](../rootfs/display-rate): sets the inner display to 120 Hz before the compositor starts |
 | `input` | [Rust program](../rootfs/input): passes the pens of both displays on as touch, and a double tap as the wake-up key |
+| `chop` | [Rust program](../rootfs/chop): switches the torch with two chops of the phone, if that is on in the settings |
 | `reverse-charge` | [Rust program](../rootfs/reverse-charge): charges other devices on the back of the phone while the switch on the battery page is on |
 | `connectivity-native` | [Rust library](../rootfs/connectivity-native): stand-in the modem's network daemon is linked against |
 | Patched packages | [`rootfs/patches`](../rootfs/patches/README.md): camera, sound and frame rate fixes, passed in as `LOCAL_DEBS` |

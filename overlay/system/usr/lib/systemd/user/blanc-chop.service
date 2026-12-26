@@ -1,0 +1,13 @@
+# See rootfs/chop in the port's repository.
+[Unit]
+Description=Switch the torch with two chops
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=/usr/libexec/blanc/blanc-chop
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target
