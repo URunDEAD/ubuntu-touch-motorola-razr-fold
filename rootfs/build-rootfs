@@ -3,6 +3,7 @@
 # and never talks to a phone. See docs/rootfs.md.
 #
 # usage: SSH_PUBKEY=~/.ssh/key.pub rootfs/build-rootfs <work dir> <output dir>
+#   SSH_PUBKEY=none              no login key, for images that are given to others
 #   STAGE=storage|container|ui   what may start by itself (default: storage)
 #   ROOTFS_MIB=4608              image size
 #   HCI_VHCI=path/hci_vhci.ko    module from our kernel build, for Bluetooth
@@ -16,11 +17,12 @@ die() { echo "build-rootfs: $*" >&2; exit 1; }
 [ $# = 2 ] || die "usage: SSH_PUBKEY=key.pub $0 <work dir> <output dir>"
 work=$(realpath -m "$1") out=$(realpath -m "$2")
 case "$work$out" in *[[:space:]]*) die "the paths must not contain spaces" ;; esac
-: "${SSH_PUBKEY:?set it to a public key file; without a key nobody can log in}"
+: "${SSH_PUBKEY:?set it to a public key file, or to none}"
 STAGE=${STAGE:-storage} ROOTFS_MIB=${ROOTFS_MIB:-4608}
 case $STAGE in storage | container | ui) ;; *) die "unknown STAGE $STAGE" ;; esac
-key=$(<"$SSH_PUBKEY")
+key=; [ "$SSH_PUBKEY" = none ] || key=$(<"$SSH_PUBKEY")
 case $key in
+    '') [ "$SSH_PUBKEY" = none ] || die "SSH_PUBKEY is empty" ;;
     *$'\n'* | *PRIVATE*) die "SSH_PUBKEY must be one public key" ;;
     ssh-ed25519\ * | ecdsa-sha2-* | sk-ssh-* | ssh-rsa\ *) ;;
     *) die "SSH_PUBKEY does not look like a public key" ;;
@@ -78,7 +80,7 @@ for b in blanc-absent-services blanc-display-rate blanc-shared-secret; do
     install -D -m755 "$work/cargo/aarch64-unknown-linux-gnu/release/$b" "$ov/usr/libexec/blanc/$b"
 done
 mkdir -p "$ov/usr/share/blanc/ssh"
-printf '%s\n' "$key" >"$ov/usr/share/blanc/ssh/phablet"
+[ -z "$key" ] || printf '%s\n' "$key" >"$ov/usr/share/blanc/ssh/phablet"
 [ "$STAGE" = ui ] || : >"$ov/usr/share/blanc/hold-ui"
 [ "$STAGE" != storage ] || : >"$ov/usr/share/blanc/hold-container"
 [ -z "${HCI_VHCI:-}" ] || install -D -m644 "$HCI_VHCI" "$ov/usr/lib/modules/blanc/hci_vhci.ko"

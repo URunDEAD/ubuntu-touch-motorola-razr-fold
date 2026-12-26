@@ -50,10 +50,12 @@ The image starts only as much as `STAGE` allows. A held stage can be released ov
 ## Access over USB
 
 - The phone is `10.15.19.82`, SSH port `8022`, user `phablet`. The computer gets an address by DHCP.
-- `ssh -p 8022 phablet@10.15.19.82`. Only the key given at build time works; its comment is removed from the image.
+- `ssh -p 8022 phablet@10.15.19.82`. It takes the key given at build time (its comment is removed) and the keys in
+  `~/.ssh/authorized_keys`. Images built with `SSH_PUBKEY=none`, such as the released ones, have no key of their own.
 - No password is set or published. Ubuntu Touch ships `phablet` with an *empty* password and a rescue SSH service that accepts it.
   Both SSH services here refuse passwords. The empty password still works for `sudo` and on the phone itself until the setup wizard sets one.
-- A USB serial port (`/dev/ttyACM*` on the computer) prints the journal. It takes no input. Treat captured logs as private.
+- A USB serial port (`/dev/ttyACM*` on the computer) prints the journal. It takes no input. Treat captured logs as private. Images without a login key keep it off
+  until `/userdata/.blanc-serial-log` exists.
 - **ADB** is off. `sudo touch /userdata/.blanc-adb` and a restart add Ubuntu Touch's own `adbd` to the port (tested: copying, access control, crashes of `adbd`, starts).
   usb-moded's `adbd-prepare.service` is off: it mounts the function named `adb`, which belongs to the Android container's own gadget.
 - **File transfer (MTP)** runs next to the network. Ubuntu Touch's `mtp-server` needs a kernel function that this kernel lacks, so
@@ -70,6 +72,12 @@ The image starts only as much as `STAGE` allows. A held stage can be released ov
   file and the same command switch it off. The phone then is the computer's way to the internet and answers its name lookups, and nobody outside
   reaches the computer. Tested with a simulated network behind the phone (300 MB at 46 MB/s), not yet with Wi-Fi or a SIM.
 - Settings' USB options need `usb-moded` and do not work.
+
+## Releases
+
+`initramfs/build-initramfs` and `linux/tools/build-kernel` make the kernel, `rootfs/build-rootfs` with `SSH_PUBKEY=none MAKE_USERDATA=1` the image, and
+`tools/make-release` the files people download, with the installer from [`release/`](../release). The Image workflow does all of it.
+The Release workflow publishes such a build. It is started by hand, with the checksum of the file that ran on a phone.
 
 ## How the image reaches the phone
 
@@ -91,7 +99,7 @@ data are kept on `userdata`.
   `DISK=1 tools/ram-boot-ubuntu <build dir> ui <log dir>` starts it. `boot` stays stock, so a restart without the computer tries to
   start Android, which cannot use the partition and is expected to offer a factory reset. That reset erases Ubuntu Touch and is expected
   to be the whole way back to Android; neither has been tried.
-  After the first start, `resize2fs` on the mounted partition made the whole 440 GiB available.
+  At the first start, `blanc-grow.service` makes the whole partition available.
 - Failed starts go to the bootloader, not to a plain restart, because Android is no longer there to come back to. `EXTRA_CMDLINE=blanc.failsafe`
   also restarts an installed system into the bootloader after 20 minutes unless `/run/blanc-keep` exists. A kernel panic still restarts normally.
 - **Restarts while `boot` is stock:** right before a restart, `/usr/lib/systemd/system-shutdown/blanc` looks at the running slot's `boot`. If it does not

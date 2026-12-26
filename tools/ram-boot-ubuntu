@@ -3,6 +3,8 @@
 # usage: ram-boot-ubuntu <build dir> <storage|container|ui> <log dir>
 #   TRIAL=1   sends userdata.img (build-rootfs with MAKE_USERDATA=1) and runs it like an installed system
 #   DISK=1    starts the system that tools/install-ubuntu wrote; sends nothing
+#   BOOTIMG=<file>               a finished boot image, instead of one made here from the build dir
+#   PACKED=<file> SIZE=<bytes>   a finished .lz4 image to send, and its unpacked size
 # Needs: phone in the bootloader, images from linux/tools/build-kernel (with initramfs) and build-rootfs.
 set -euo pipefail
 B="$1" STAGE="$2" LOG="$3"; HERE=$(cd "$(dirname "$0")" && pwd)
@@ -11,18 +13,19 @@ case $STAGE in storage|container|ui) ;; *) echo "unknown stage" >&2; exit 2 ;; e
 [ "${TRIAL:-0}" = 1 ] && MODE=trial FILE=userdata || MODE=ram FILE=ubuntu
 [ "${DISK:-0}" = 1 ] && MODE=disk
 PHONE=172.16.42.1; MAC=02:00:00:00:42:02; stamp=$(date +%H%M%S)
-bootimg="$B/run/ubuntu-ram.img"
-python3 "$B/kernel/tools/mkbootimg/mkbootimg.py" --header_version 4 --kernel "$B/images/Image-initramfs" \
+bootimg="${BOOTIMG:-$B/run/ubuntu-ram.img}"
+[ -n "${BOOTIMG:-}" ] || python3 "$B/kernel/tools/mkbootimg/mkbootimg.py" --header_version 4 --kernel "$B/images/Image-initramfs" \
   --cmdline "rdinit=/blanc-init blanc.$MODE=$STAGE panic=10 printk.devkmsg=on ${EXTRA_CMDLINE:-}" \
   --os_version 16.0.0 --os_patch_level 2026-05 -o "$bootimg"
 fastboot getvar all > "$LOG/before-$stamp.txt" 2>&1
 grep -q 'snapshot-update-status: none' "$LOG/before-$stamp.txt" || { echo "an update is pending, stopping" >&2; exit 1; }
-grep -qE 'slot-successful:_b: yes' "$LOG/before-$stamp.txt" && grep -q 'current-slot: b' "$LOG/before-$stamp.txt" || { echo "unexpected slot state, stopping" >&2; exit 1; }
+slot=$(sed -n 's/.*current-slot: \([ab]\).*/\1/p' "$LOG/before-$stamp.txt")
+[ -n "$slot" ] && grep -q "slot-successful:_$slot: yes" "$LOG/before-$stamp.txt" || { echo "unexpected slot state, stopping" >&2; exit 1; }
 "$HERE/../linux/tools/pfastboot" boot "$bootimg"
 iface() { ip -o link | awk -F': ' -v m="$MAC" 'index($0,m){print $2}'; }
 # An installed system needs nothing more from here; it brings its own USB network and SSH.
 if [ $MODE = disk ]; then
-  for _ in $(seq 60); do nc -z -w 2 10.15.19.82 8022 && { echo "Ubuntu Touch is up"; exit 0; }; sleep 2; done
+  for _ in $(seq 60); do ping -c 1 -W 2 10.15.19.82 >/dev/null 2>&1 && { echo "Ubuntu Touch is up"; exit 0; }; sleep 2; done
   echo "started, but it does not answer on USB" >&2; exit 1
 fi
 for _ in $(seq 60); do [ -n "$(iface)" ] && break; sleep 1; done
@@ -36,12 +39,14 @@ sleep 1
 # Capture output before searching it: with pipefail, grep -q would break the pipe and look like a failure.
 sh() { python3 -I "$HERE/phone-shell" "$@"; }
 sh 'touch /tmp/keep' >/dev/null
-img="$B/ut/out/$FILE.img" lz="$B/ut/out/$FILE.img.lz4"
-[ "$lz" -nt "$img" ] || lz4 -q -f -1 "$img" "$lz"
+if [ -n "${PACKED:-}" ]; then lz="$PACKED" size="${SIZE:?}"; else
+  img="$B/ut/out/$FILE.img" lz="$B/ut/out/$FILE.img.lz4"; size=$(stat -c %s "$img")
+  [ "$lz" -nt "$img" ] || lz4 -q -f -1 "$img" "$lz"
+fi
 echo "sending the root image"; start=$SECONDS
 # The phone checks the LZ4 content checksum and answers with the unpacked size.
 answer=$(nc -N $PHONE 9100 < "$lz")
-[ "$answer" = "ok $(stat -c %s "$img")" ] || { echo "transfer failed: $answer" >&2; exit 1; }
+[ "$answer" = "ok $size" ] || { echo "transfer failed: $answer" >&2; exit 1; }
 echo "arrived intact after $((SECONDS - start)) s"
 sh 'dmesg' > "$LOG/dmesg-initramfs-$stamp.txt"
 [ "${ONLY_SEND:-0}" = 1 ] && exit 0

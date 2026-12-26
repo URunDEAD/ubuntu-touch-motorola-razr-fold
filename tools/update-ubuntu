@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Replaces the system image of an installed Ubuntu Touch, and keeps /home, settings and Android's data.
 # usage: update-ubuntu <ubuntu.img>
-#   PASSWORD=...   the phone's password (empty until the setup wizard sets one)
+#   PASSWORD=...   the phone's passcode; asked for if not set (empty until the setup wizard sets one)
 # Needs: the installed system running, connected by USB, and a key it accepts for SSH.
 # The old image stays as /userdata/ubuntu.img.old. The new one is used after a restart.
 set -euo pipefail
+if [ -z "${PASSWORD+set}" ] && [ -t 0 ]; then read -rsp "Passcode of the phone: " PASSWORD; echo; fi
 img="$1"; size=$(stat -c %s "$img")
 phone() { ssh -q -p 8022 -o ConnectTimeout=8 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null phablet@10.15.19.82 "$@"; }
 # Home is on the same filesystem as the image, so the copy can be made without root and moved.
