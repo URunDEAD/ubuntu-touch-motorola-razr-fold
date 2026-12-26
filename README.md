@@ -17,14 +17,15 @@
 
 | ✅ Working | 🧪 Testing | ❌ Not working |
 |---|---|---|
-| Inner and cover display | Pen | Waydroid |
-| Folding and unfolding | USB-C monitor | HDR |
-| Touch and rotation | Wireless display | Pen tilt and hover |
-| 120 Hz | Calls, SMS and mobile data | Face unlock |
-| Wi-Fi and Bluetooth | NFC and hotspot | eSIM |
-| Fingerprint reader | Vibration and loudspeaker | UWB |
-| Camera and video recording | Automatic brightness | Reverse charging |
-| Hardware video playback | Sleep | Desktop mode |
+| Inner and cover display | USB-C monitor | Waydroid |
+| Folding and unfolding | Wireless display | HDR |
+| Touch and rotation | Calls, SMS and mobile data | Pen tilt and hover |
+| 120 Hz | NFC and hotspot | Face unlock |
+| Wi-Fi and Bluetooth | Vibration and loudspeaker | eSIM |
+| Fingerprint reader | Automatic brightness | UWB |
+| Pen on both displays | Sleep | Reverse charging |
+| Camera and video recording | | Desktop mode |
+| Hardware video playback | | |
 | GPS | | |
 | File transfer over USB | | |
 

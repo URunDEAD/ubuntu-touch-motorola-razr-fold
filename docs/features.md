@@ -128,13 +128,13 @@
 | Hinge angle and postures | 🧪 |
 | High and variable refresh rate | 🧪 |
 | HDR | ❌ |
-| Pen: position and pressure | 🧪 |
+| Pen: position and pressure | ✅ |
 | Pen: tilt | ❌ |
 | Pen: hover | ❌ |
 | Pen: button | 🧪 |
-| Pen on the cover display | 🧪 |
+| Pen on the cover display | ✅ |
 | Touch strip or touchpad mode | ❌ |
-| All rear and front cameras | 🧪 |
+| All rear and front cameras | ✅ |
 | Face unlock | ❌ |
 | eSIM | ❌ |
 | 5G | 🧪 |
