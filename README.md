@@ -23,7 +23,7 @@
 | 120 Hz | NFC and hotspot | Face unlock |
 | Wi-Fi and Bluetooth | Sleep | eSIM |
 | Fingerprint reader | | UWB |
-| Pen on both displays | | Reverse charging |
+| Pen and its button | | Reverse charging |
 | Loudspeaker and vibration | | Desktop mode |
 | Automatic brightness | | |
 | Camera and video recording | | |

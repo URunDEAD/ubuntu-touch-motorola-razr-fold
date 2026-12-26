@@ -131,7 +131,7 @@
 | Pen: position and pressure | ✅ |
 | Pen: tilt | ❌ |
 | Pen: hover | ❌ |
-| Pen: button | 🧪 |
+| Pen: button | ✅ |
 | Pen on the cover display | ✅ |
 | Touch strip or touchpad mode | ❌ |
 | All rear and front cameras | ✅ |
