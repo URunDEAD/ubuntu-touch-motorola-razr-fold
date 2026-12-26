@@ -7,8 +7,7 @@ directory to the image build as `LOCAL_DEBS`.
 
 `tests/run` checks `mir-android2-panel-switch.patch` on the computer with a simulated composer; its header has the usage.
 
-`camera-app-lenses.patch` and `lomiri-print-key.patch` are different: they change QML files of the preinstalled camera app and of
-the shell, and the image build applies them by itself.
+`camera-app-lenses.patch` is different: it changes the preinstalled camera app, and the image build applies it by itself.
 
 Also needed, without a patch: UBports' `biometryd`, branch `backports/mr-48/ubports/24.04-2.x` (b6cff19), which speaks the
 AIDL fingerprint HAL. The packaged version only knows the older HIDL one and crashes.
