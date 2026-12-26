@@ -201,6 +201,8 @@ To allow a partition, list its name in `/usr/share/blanc/write-allow` in the ove
   last picture is shown again a few times after the kernel reports a change. One monitor at a time. Tests on the computer: `rootfs/panel-switch/tests/run`, and
   `rootfs/patches/tests/run`, which plugs, pulls, folds and blanks all at once under two sanitizers. That test also found a fault without
   any monitor: opening and closing the phone quickly could leave the display dark. Fixed in the patch.
+- **Trying a small change.** `tools/try-files` puts single changed files over the system of the running phone until its next restart, and restarts
+  the services that use them. Several tried changes then go into one full update with `tools/update-ubuntu`.
 - **Logs.** `tools/phone-logs` collects what the phone wrote about fingerprint, monitor and pen.
 - **Pen mode.** The touch driver looks for a pen only in this mode, and drops it when a display sleeps. That also happens on folding, while the
   screen stays on, so `blanc-input` switches it on again after the hinge moves as well. Stopping `blanc-pen.service` leaves the mode.

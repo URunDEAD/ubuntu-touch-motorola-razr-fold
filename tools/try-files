@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Tries changed files on the running phone until its next restart. The installed image stays as it is.
+# usage: try-files [-s <service to restart>]... <tree> </path/in/the/tree>...
+#        try-files -u      take everything back now (services keep running until they are restarted)
+#   PASSWORD=...   the phone's passcode; asked for if not set
+# <tree> is build-rootfs' "tree" directory. Files that are new to the phone work too.
+# How: each directory with a changed file gets a writable layer in memory on top.
+set -euo pipefail
+services=() undo=
+while getopts s:u o; do
+    case $o in s) services+=("$OPTARG") ;; u) undo=1 ;; *) sed -n '3,4s/^# //p' "$0" >&2; exit 2 ;; esac
+done
+shift $((OPTIND - 1))
+[ -n "$undo" ] || [ $# -ge 2 ] || { sed -n '3,4s/^# //p' "$0" >&2; exit 2; }
+for w in "${services[@]}" "${@:2}"; do
+    [[ $w =~ ^[A-Za-z0-9/@._+-]+$ && $w != *..* ]] || { echo "unusual name: $w" >&2; exit 2; }
+done
+for f in "${@:2}"; do
+    [[ $f = /usr/* ]] && { [ -f "$1$f" ] || [ -L "$1$f" ]; } || { echo "not a file below /usr in $1: $f" >&2; exit 2; }
+done
+phone() { ${PHONE:-ssh -q -p 8022 -o ConnectTimeout=8 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null phablet@10.15.19.82} "$@"; }
+
+# Runs as root on the phone. $1: directory with the files, then the paths, "--", and the services.
+on_phone='
+set -eu
+layers=/run/blanc-try
+if [ "$1" = -u ]; then
+    [ -f $layers/list ] || { echo "nothing to take back"; exit 0; }
+    tac $layers/list | while read -r d; do umount -l "$d"; done
+    rm -rf $layers; systemctl daemon-reload; echo "taken back"; exit 0
+fi
+from=$1; shift
+mkdir -p $layers; touch $layers/list
+while [ $# -gt 0 ] && [ "$1" != -- ]; do
+    d=${1%/*}
+    while [ ! -d "$d" ]; do d=${d%/*}; done
+    # A directory that lies in a layer already is writable.
+    top=$d; while [ "$top" != /usr ] && ! grep -qxF "$top" $layers/list; do top=${top%/*}; done
+    if ! grep -qxF "$top" $layers/list; then
+        n=$layers/$(wc -l <$layers/list); mkdir -p "$n/new" "$n/work"
+        chmod --reference="$d" "$n/new"
+        mount -t overlay -o "lowerdir=$d,upperdir=$n/new,workdir=$n/work" blanc-try "$d"
+        echo "$d" >>$layers/list
+    fi
+    mkdir -p "${1%/*}"
+    cp -P --preserve=mode --remove-destination "$from$1" "$1"
+    echo "trying $1"; shift
+done
+shift
+systemctl daemon-reload
+for s; do systemctl restart "$s"; echo "restarted $s"; done'
+
+if [ -z "${PASSWORD+set}" ] && [ -t 0 ]; then read -rsp "Passcode of the phone: " PASSWORD; echo; fi
+root() { echo "${PASSWORD:-}" | phone "sudo -S -p '' sh -c $(printf %q "$on_phone") try-files $*"; }
+if [ -n "$undo" ]; then root -u; exit; fi
+dir=/home/phablet/.cache/blanc-try
+files=("${@:2}")
+tar -C "$1" -cf - -- "${files[@]/#\//./}" | phone "rm -rf $dir && mkdir -p $dir && tar -xf - -C $dir"
+root "$dir" "${files[@]}" -- "${services[@]}"
+phone "rm -rf $dir"
+echo "This lasts until the next restart, or until: tools/try-files -u"
