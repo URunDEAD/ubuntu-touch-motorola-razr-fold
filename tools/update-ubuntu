@@ -2,6 +2,7 @@
 # Replaces the system image of an installed Ubuntu Touch, and keeps /home, settings and Android's data.
 # usage: update-ubuntu <ubuntu.img>
 #   PASSWORD=...   the phone's passcode; asked for if not set (empty until the setup wizard sets one)
+#   RESTART=1      restart the phone at the end
 # Needs: the installed system running, connected by USB, and a key it accepts for SSH.
 # The old image stays as /userdata/ubuntu.img.old. The new one is used after a restart.
 set -euo pipefail
@@ -21,4 +22,10 @@ echo "${PASSWORD:-}" | phone "sudo -S -p '' sh -ec '
     chown 0:0 user-data/phablet/ubuntu.img.new; chmod 644 user-data/phablet/ubuntu.img.new
     ln -f ubuntu.img ubuntu.img.old; mv user-data/phablet/ubuntu.img.new ubuntu.img; sync -f .'"
 [ "$(phone 'sha256sum /userdata/ubuntu.img' | cut -d' ' -f1)" = "$sum" ] || { echo "the installed image differs from $img" >&2; exit 1; }
-echo "updated: $sum. Restart the phone to use it."
+if [ -n "${RESTART:-}" ]; then
+    echo "updated: $sum. Restarting the phone."
+    # The connection ends with the restart, so its exit status says nothing.
+    echo "${PASSWORD:-}" | phone "sudo -S -p '' systemctl reboot" || true
+else
+    echo "updated: $sum. Restart the phone to use it."
+fi
