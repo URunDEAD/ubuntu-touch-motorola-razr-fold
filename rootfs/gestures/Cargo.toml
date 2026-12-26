@@ -1,9 +1,9 @@
 [package]
-name = "blanc-chop"
+name = "blanc-gestures"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "Switches the torch of the Motorola Razr Fold with two chops"
+description = "Gestures of the Motorola Razr Fold: chop for torch, flip to silence"
 
 [profile.release]
 panic = "abort"

@@ -147,7 +147,8 @@
 | Desktop mode on an external display | ❌ |
 | Barometer, compass, step counter | 🧪 |
 | Chop for torch | 🧪 |
-| Lift and flip gestures | ❌ |
+| Flip to silence | 🧪 |
+| Lift gestures | ❌ |
 | Two-cell battery reporting | ✅ |
 | AI key | 🧪 |
 | Phone case detection | ❌ |

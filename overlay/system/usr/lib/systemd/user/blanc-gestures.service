@@ -1,11 +1,11 @@
-# See rootfs/chop in the port's repository.
+# See rootfs/gestures in the port's repository.
 [Unit]
-Description=Switch the torch with two chops
+Description=Chop for torch and flip to silence
 After=graphical-session.target
 PartOf=graphical-session.target
 
 [Service]
-ExecStart=/usr/libexec/blanc/blanc-chop
+ExecStart=/usr/libexec/blanc/blanc-gestures
 Restart=on-failure
 RestartSec=5
 
