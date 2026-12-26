@@ -1,0 +1,17 @@
+Takes a screenshot with the Print key, which the pen's button sends (rootfs/input). Lomiri only knew both
+volume keys at once. Base: the lomiri package in the root filesystem that sources.txt names.
+
+--- a/usr/share/lomiri/Components/PhysicalKeysMapper.qml
++++ b/usr/share/lomiri/Components/PhysicalKeysMapper.qml
+@@ -107,6 +107,11 @@
+                 }
+                 d.volumeUpKeyPressed = true;
+             }
++        } else if (event.key == Qt.Key_Print) {
++            if (!event.isAutoRepeat && Powerd.status === Powerd.On) {
++                root.screenshotTriggered();
++            }
++            event.accepted = true;
+         } else if (event.key == Qt.Key_Alt || (root.controlInsteadOfAlt && event.key == Qt.Key_Control)) {
+             d.altPressed = true;
+ 

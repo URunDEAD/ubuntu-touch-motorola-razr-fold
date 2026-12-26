@@ -100,7 +100,9 @@ tar --numeric-owner -xJf "$halium_tar" -C "$tree" --strip-components=1 system/va
 for d in "$work"/dl/*.deb ${LOCAL_DEBS:+"$LOCAL_DEBS"/*.deb}; do
     dpkg-deb --fsys-tarfile "$d" | tar --numeric-owner -xf - -C "$tree" --keep-directory-symlink --exclude=./usr/share/doc
 done
-patch -s -p1 --no-backup-if-mismatch -d "$tree" <"$top/rootfs/patches/camera-app-lenses.patch"
+for p in camera-app-lenses lomiri-print-key; do
+    patch -s -p1 --no-backup-if-mismatch -d "$tree" <"$top/rootfs/patches/$p.patch"
+done
 # Android's camera service offers programs like ours only one out of a joined camera and its lenses. One changed instruction in
 # CameraProviderManager::filterLogicalCameraIdsLocked ("not a joined camera: next" becomes "next") offers all.
 svc="$ov/usr/share/halium-overlay/system/bin/minimediaservice"

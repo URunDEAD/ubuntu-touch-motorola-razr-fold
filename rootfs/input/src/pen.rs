@@ -21,7 +21,7 @@ use crate::evdev::*;
 const PENS: [(&str, &str); 2] = [("goodix_stylus_input", "blanc-pen"), ("goodix_stylus_input1", "blanc-pen1")];
 const PEN_MODES: [&str; 2] = ["/sys/class/touchscreen/primary/stylus_mode", "/sys/class/touchscreen/secondary/stylus_mode"];
 const HINGE: &str = "MotFlip_LID";
-/// The display server's key for a screenshot.
+/// The Print key. The shell takes a screenshot with it since `rootfs/patches/lomiri-print-key.patch`.
 const KEY_SYSRQ: u16 = 99;
 const SYN_DROPPED: u16 = 3;
 const BTN_TOUCH: u16 = 0x14a;

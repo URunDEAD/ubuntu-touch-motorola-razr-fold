@@ -12,7 +12,7 @@
 |---|:---:|
 | Manual brightness | ✅ |
 | Torchlight | ✅ |
-| Vibration | 🧪 |
+| Vibration | ✅ |
 | Notification LED | 🧪 |
 
 ## Camera
@@ -84,7 +84,7 @@
 
 | Feature | |
 |---|:---:|
-| Automatic brightness | 🧪 |
+| Automatic brightness | ✅ |
 | Fingerprint reader | ✅ |
 | GPS | ✅ |
 | Proximity | 🧪 |
@@ -97,7 +97,7 @@
 | Feature | |
 |---|:---:|
 | Earphones | 🧪 |
-| Loudspeaker | 🧪 |
+| Loudspeaker | ✅ |
 | Microphone | ✅ |
 | Volume control | ✅ |
 

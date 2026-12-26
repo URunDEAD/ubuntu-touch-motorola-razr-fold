@@ -21,10 +21,12 @@
 | Folding and unfolding | Wireless display | HDR |
 | Touch and rotation | Calls, SMS and mobile data | Pen tilt and hover |
 | 120 Hz | NFC and hotspot | Face unlock |
-| Wi-Fi and Bluetooth | Vibration and loudspeaker | eSIM |
-| Fingerprint reader | Automatic brightness | UWB |
-| Pen on both displays | Sleep | Reverse charging |
-| Camera and video recording | | Desktop mode |
+| Wi-Fi and Bluetooth | Sleep | eSIM |
+| Fingerprint reader | | UWB |
+| Pen on both displays | | Reverse charging |
+| Loudspeaker and vibration | | Desktop mode |
+| Automatic brightness | | |
+| Camera and video recording | | |
 | Hardware video playback | | |
 | GPS | | |
 | File transfer over USB | | |
