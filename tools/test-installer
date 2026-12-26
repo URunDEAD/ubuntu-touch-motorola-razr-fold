@@ -10,7 +10,7 @@ mkdir "$work/bin"
 cat >"$work/bin/fastboot" <<'STUB'
 #!/bin/sh
 case "$1" in
-  devices) echo "TEST fastboot" ;;
+  devices) printf 'TEST\t fastboot\n\n' ;;
   getvar) cat "$STUB_VARS" >&2; [ "$2" != product ] || sed -n 's/^(bootloader) product/product/p' "$STUB_VARS" >&2 ;;
   *) echo "$*" >>"$STUB_LOG" ;;
 esac

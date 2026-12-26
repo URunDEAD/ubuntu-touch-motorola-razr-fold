@@ -12,7 +12,7 @@ SIZE=$(sed -n 's/^SIZE=//p' "$here/manifest") SUM=$(sed -n 's/^SUM=//p' "$here/m
 echo "checking the download"
 [ "$(sha256sum "$1" | cut -d' ' -f1)" = "$want" ] || die "$1 is damaged or belongs to another version of this installer"
 
-[ "$(fastboot devices | wc -l)" = 1 ] || die "connect exactly one phone, started into the bootloader"
+[ "$(fastboot devices | grep -c fastboot)" = 1 ] || die "connect exactly one phone, started into the bootloader"
 vars=$(timeout 60 fastboot getvar all 2>&1 | tr -d '\r') || die "the phone does not answer"
 value() { sed -n "s/^(bootloader) $1\(\[[0-9]*\]\)\{0,1\}: *//p" <<<"$vars" | tr -d '\n'; }
 [ "$(value product)" = blanc ] || die "this is not a Motorola Razr Fold (XT2651-1)"

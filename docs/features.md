@@ -85,7 +85,7 @@
 | Feature | |
 |---|:---:|
 | Automatic brightness | 🧪 |
-| Fingerprint reader | 🧪 |
+| Fingerprint reader | ✅ |
 | GPS | ✅ |
 | Proximity | 🧪 |
 | Rotation | ✅ |

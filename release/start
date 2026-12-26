@@ -3,6 +3,6 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 command -v fastboot >/dev/null || { echo "please install 'fastboot' first" >&2; exit 1; }
-[ "$(fastboot devices | wc -l)" = 1 ] || { echo "connect exactly one phone, started into the bootloader" >&2; exit 1; }
+[ "$(fastboot devices | grep -c fastboot)" = 1 ] || { echo "connect exactly one phone, started into the bootloader" >&2; exit 1; }
 mkdir -p "$here/logs"
 DISK=1 BOOTIMG="$here/boot/start.img" exec "$here/tools/ram-boot-ubuntu" "$here" ui "$here/logs"
