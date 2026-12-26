@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="io.github.urundead.blanc.power" path="/io/github/urundead/blanc/power/">
+    <key type="b" name="reverse-charging">
+      <default>false</default>
+      <summary>Charge other devices on the back of the phone</summary>
+      <description>blanc-reverse-charge.service follows this key, and switches it off again when it ends.</description>
+    </key>
+  </schema>
+</schemalist>

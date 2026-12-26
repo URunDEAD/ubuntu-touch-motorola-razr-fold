@@ -142,7 +142,7 @@
 | UWB | ❌ |
 | NFC card emulation | ❌ |
 | Wi-Fi Direct, Aware and RTT | ❌ |
-| Reverse wireless charging | ❌ |
+| Reverse wireless charging | 🧪 |
 | Fast wired charging | 🧪 |
 | Desktop mode on an external display | ❌ |
 | Barometer, compass, step counter | 🧪 |

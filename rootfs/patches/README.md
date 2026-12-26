@@ -7,7 +7,8 @@ directory to the image build as `LOCAL_DEBS`.
 
 `tests/run` checks `mir-android2-panel-switch.patch` on the computer with a simulated composer; its header has the usage.
 
-`camera-app-lenses.patch` is different: it changes the preinstalled camera app, and the image build applies it by itself.
+`camera-app-lenses.patch` and `settings-reverse-charging.patch` are different: they change the preinstalled camera app and the
+battery page of the settings, and the image build applies them by itself.
 
 Also needed, without a patch: UBports' `biometryd`, branch `backports/mr-48/ubports/24.04-2.x` (b6cff19), which speaks the
 AIDL fingerprint HAL. The packaged version only knows the older HIDL one and crashes.

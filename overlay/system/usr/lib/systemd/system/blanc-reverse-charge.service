@@ -1,0 +1,19 @@
+# See rootfs/reverse-charge in the port's repository.
+[Unit]
+Description=Charge other devices on the back of the phone
+# The switch is a setting of the user, so this needs their message bus.
+After=user@32011.service
+PartOf=user@32011.service
+ConditionPathExists=/sys/class/power_supply/wireless/device/tx_mode
+
+[Service]
+User=phablet
+Environment=XDG_RUNTIME_DIR=/run/user/32011 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/32011/bus
+ExecStartPre=+/usr/bin/chown phablet /sys/class/power_supply/wireless/device/tx_mode
+ExecStart=/usr/libexec/blanc/blanc-reverse-charge
+ExecStopPost=/usr/libexec/blanc/blanc-reverse-charge off
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=user@32011.service

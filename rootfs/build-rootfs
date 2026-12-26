@@ -28,7 +28,7 @@ case $key in
     *) die "SSH_PUBKEY does not look like a public key" ;;
 esac
 key=$(cut -d' ' -f1,2 <<<"$key")   # the comment often holds a name or a host
-for t in curl fakeroot dpkg-deb debugfs mke2fs e2fsck cargo sha256sum xz; do
+for t in curl fakeroot dpkg-deb debugfs mke2fs e2fsck cargo sha256sum xz glib-compile-schemas; do
     command -v "$t" >/dev/null || PATH=$PATH:/usr/sbin command -v "$t" >/dev/null || die "missing $t"
 done
 PATH=$PATH:/usr/sbin
@@ -49,6 +49,7 @@ export CARGO_TARGET_DIR="$work/cargo"
 (cd "$top/rootfs/blanc-boot" && cargo build --release --locked --quiet)
 helper="$work/cargo/aarch64-unknown-linux-musl/release/blanc-boot"
 (cd "$top/rootfs/input" && cargo build --release --locked --quiet)
+(cd "$top/rootfs/reverse-charge" && cargo build --release --locked --quiet)
 (cd "$top/rootfs/panel-switch" && cargo build --release --locked --quiet)
 (cd "$top/rootfs/connectivity-native" && cargo build --release --locked --quiet)
 
@@ -72,7 +73,7 @@ mkdir -p "$tree" "$ov"
 # Our own files. Android's init ignores .rc files that others can write.
 cp -r "$top/overlay/system/." "$ov/"
 install -D -m755 "$helper" "$ov/usr/libexec/blanc/blanc-boot"
-install -D -m755 "${helper%/*}/blanc-input" "$ov/usr/libexec/blanc/blanc-input"
+for b in blanc-input blanc-reverse-charge; do install -D -m755 "${helper%/*}/$b" "$ov/usr/libexec/blanc/$b"; done
 install -D -m644 "$work/cargo/aarch64-unknown-linux-gnu/release/libpanel_switch.so" "$ov/usr/lib/aarch64-linux-gnu/libpanel_switch.so"
 install -D -m644 "$work/cargo/aarch64-unknown-linux-gnu/release/libconnectivity_native.so" "$ov/usr/share/halium-overlay/vendor/lib64/libcom.android.tethering.connectivity_native.so"
 install -D -m755 "$work/dl/vndservicemanager" "$ov/usr/share/halium-overlay/vendor/bin/vndservicemanager"
@@ -100,7 +101,9 @@ tar --numeric-owner -xJf "$halium_tar" -C "$tree" --strip-components=1 system/va
 for d in "$work"/dl/*.deb ${LOCAL_DEBS:+"$LOCAL_DEBS"/*.deb}; do
     dpkg-deb --fsys-tarfile "$d" | tar --numeric-owner -xf - -C "$tree" --keep-directory-symlink --exclude=./usr/share/doc
 done
-patch -s -p1 --no-backup-if-mismatch -d "$tree" <"$top/rootfs/patches/camera-app-lenses.patch"
+for p in camera-app-lenses settings-reverse-charging; do
+    patch -s -p1 --no-backup-if-mismatch -d "$tree" <"$top/rootfs/patches/$p.patch"
+done
 # Android's camera service offers programs like ours only one out of a joined camera and its lenses. One changed instruction in
 # CameraProviderManager::filterLogicalCameraIdsLocked ("not a joined camera: next" becomes "next") offers all.
 svc="$ov/usr/share/halium-overlay/system/bin/minimediaservice"
@@ -112,6 +115,7 @@ sha256sum -c --quiet <<<"c05157906d6423827fbf8dedbccd589b616d2a9045d582e76c56512
 chmod 755 "${svc%/*}" "$svc"
 chown -R 0:0 "$ov"
 cp -a --remove-destination "$ov/." "$tree/"
+glib-compile-schemas "$tree/usr/share/glib-2.0/schemas"
 # At boot, systemd moves a clock that is far behind forward to the date of this file.
 touch "$tree/usr/lib/clock-epoch"
 # Features unknown to the old e2fsck in Halium's initramfs are left out.

@@ -1,0 +1,49 @@
+Base: the lomiri-system-settings package in the root filesystem that sources.txt names.
+A switch for charging other devices on the back of the phone. rootfs/reverse-charge follows the setting.
+
+--- a/usr/share/lomiri-system-settings/qml-plugins/battery/PageComponent.qml
++++ b/usr/share/lomiri-system-settings/qml-plugins/battery/PageComponent.qml
+@@ -62,6 +62,11 @@
+         schema.id: "org.ayatana.indicator.power"
+     }
+ 
++    GSettings {
++        id: reverseChargingSettings
++        schema.id: "io.github.urundead.blanc.power"
++    }
++
+     LomiriSecurityPrivacyPanel {
+         id: securityPrivacy
+     }
+@@ -313,6 +318,31 @@
+                 text: i18n.tr("Show charging information on lock screen")
+             }
+ 
++            SettingsListItems.Standard {
++                text: "Charge other devices"
++                Switch {
++                    objectName: "reverseCharging"
++                    property bool serverChecked: reverseChargingSettings.reverseCharging
++                    onServerCheckedChanged: checked = serverChecked
++                    Component.onCompleted: checked = serverChecked
++                    onTriggered: reverseChargingSettings.reverseCharging = checked
++                }
++                showDivider: false
++            }
++
++            Label {
++                anchors {
++                    left: parent.left
++                    right: parent.right
++                    margins: units.gu(2)
++                }
++                wrapMode: Text.WordWrap
++                textSize: Label.Small
++                color: theme.palette.normal.backgroundSecondaryText
++                text: "Lay the other device on the back of the phone. This switches itself off below 30 % battery, "
++                    + "when the battery is warm, and after two minutes without another device."
++            }
++
+             SettingsItemTitle {
+                 text: i18n.tr("Ways to reduce battery use:")
+             }
