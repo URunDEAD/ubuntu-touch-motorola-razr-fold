@@ -97,7 +97,7 @@
 | Feature | |
 |---|:---:|
 | Earphones | 🧪 |
-| Loudspeaker | 🧪 |
+| Loudspeaker | ✅ |
 | Microphone | ✅ |
 | Volume control | ✅ |
 
@@ -147,7 +147,7 @@
 | Desktop mode on an external display | ❌ |
 | Barometer, compass, step counter | 🧪 |
 | Chop for torch | ✅ |
-| Flip to silence | 🧪 |
+| Flip to silence | ✅ |
 | Lift gestures | ❌ |
 | Two-cell battery reporting | ✅ |
 | AI key | 🧪 |
