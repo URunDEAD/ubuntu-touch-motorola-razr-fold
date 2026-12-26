@@ -13,7 +13,6 @@
 | Manual brightness | ✅ |
 | Torchlight | ✅ |
 | Vibration | ✅ |
-| Notification LED | 🧪 |
 
 ## Camera
 
