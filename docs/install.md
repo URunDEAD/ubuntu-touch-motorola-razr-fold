@@ -12,10 +12,10 @@
 
 Good to know:
 
-- The phone needs the computer for every start. Switched on without it, it tries to start Android. Do not accept the factory reset
-  that Android may offer, because it erases Ubuntu Touch.
+- After installing, the phone needs the computer for every start, until you do the step "Start without the computer". Switched on
+  without it, it tries to start Android. Do not accept the factory reset that Android may offer, because it erases Ubuntu Touch.
 - Data on the phone is not encrypted.
-- Only the partition `userdata` is written. Motorola's software stays in place. Going back to Android through a factory reset is
+- Only the partition `userdata` is written, and `boot` if you do that step. The rest of Motorola's software stays in place. Going back to Android through a factory reset is
   expected to work and has not been tried.
 
 ## Install
@@ -41,6 +41,23 @@ Good to know:
    ```
 
 A restart from within Ubuntu Touch ends in the bootloader. Run `start` again.
+
+## Start without the computer
+
+Do this once Ubuntu Touch has started well with `start`. With the phone in the bootloader:
+
+```bash
+razr-fold-ubuntu-touch/start-by-itself
+```
+
+It replaces the phone's start file in the partition `boot`. The installer has saved the original in `razr-fold-ubuntu-touch/original`.
+Keep that folder. This puts the original back:
+
+```bash
+razr-fold-ubuntu-touch/start-by-itself --undo
+```
+
+If the phone does not start, hold volume down and the power key until the bootloader appears.
 
 ## Access from the computer
 

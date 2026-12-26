@@ -23,7 +23,7 @@ linux=$(git -C linux rev-parse HEAD)
 cat >"$work/notes.md" <<NOTES
 Test version of Ubuntu Touch 24.04 for the Motorola Razr Fold (XT2651-1) with Android build \`W3WB36.36-123-2\`.
 
-**Installing erases the phone, and the phone needs a computer for every start.** Follow the
+**Installing erases the phone, and it needs a computer.** Follow the
 [installation guide](https://github.com/$REPO/blob/$tag/docs/install.md). What works and what does not is in the
 [feature list](https://github.com/$REPO/blob/$tag/docs/features.md).
 

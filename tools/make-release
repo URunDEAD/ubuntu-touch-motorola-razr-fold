@@ -13,10 +13,13 @@ work=$(mktemp -d)
 git init -q "$work/mkbootimg"
 git -C "$work/mkbootimg" fetch -q --depth=1 https://android.googlesource.com/platform/system/tools/mkbootimg 167f905b0c2bf311fedb039e8b30840176750ae8
 git -C "$work/mkbootimg" checkout -q FETCH_HEAD
+git init -q "$work/avb"
+git -C "$work/avb" fetch -q --depth=1 https://android.googlesource.com/platform/external/avb a7c15a79ae2a19e60457adf77e2b0bc89266f163
+git -C "$work/avb" checkout -q FETCH_HEAD
 
 kit="$work/razr-fold-ubuntu-touch"
 mkdir -p "$kit/tools" "$kit/linux/tools" "$kit/boot"
-cp "$here"/release/{install,start} "$here/LICENSE" "$kit/"
+cp "$here"/release/{install,start,start-by-itself} "$here/LICENSE" "$kit/"
 cp "$here"/tools/{ram-boot-ubuntu,install-ubuntu,update-ubuntu,phone-shell} "$kit/tools/"
 cp "$here/linux/tools/pfastboot" "$kit/linux/tools/"
 boot() { # <name> <kernel options>
@@ -25,6 +28,10 @@ boot() { # <name> <kernel options>
 }
 boot install.img blanc.trial=storage
 boot start.img blanc.disk=ui
+# The file for the partition, as big as it, with the same kind of unsigned footer as Motorola's.
+python3 "$work/mkbootimg/mkbootimg.py" --header_version 4 --kernel "$kernel" --cmdline "rdinit=/blanc-init blanc.disk=ui panic=10" \
+  --os_version 16.0.0 --os_patch_level 2026-05 -o "$kit/boot/boot.img"
+python3 "$work/avb/avbtool.py" add_hash_footer --image "$kit/boot/boot.img" --partition_size 100663296 --partition_name boot --algorithm NONE
 {
   echo "SIZE=$(stat -c %s "$images/userdata.img")"
   echo "SUM=$(sha256sum "$images/userdata.img" | cut -d' ' -f1)"

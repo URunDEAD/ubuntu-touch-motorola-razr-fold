@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Makes the phone start Ubuntu Touch without a computer. Writes the partition `boot` of the running slot and nothing else.
+# usage: ./start-by-itself            write our start file
+#        ./start-by-itself --undo     write the phone's original start file back
+# Needs the copy of the original that ./install saved, and refuses to work without it.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+die() { echo "STOPPED: $*" >&2; exit 1; }
+[ $# = 0 ] || [ "$*" = --undo ] || die "usage: ./start-by-itself [--undo]"
+command -v fastboot >/dev/null || die "please install 'fastboot' first"
+[ "$(fastboot devices | grep -c fastboot)" = 1 ] || die "connect exactly one phone, started into the bootloader"
+vars=$(timeout 60 fastboot getvar all 2>&1 | tr -d '\r') || die "the phone does not answer"
+value() { sed -n "s/^(bootloader) $1: *//p" <<<"$vars" | head -1; }
+[ "$(value product)" = blanc ] || die "this is not a Motorola Razr Fold (XT2651-1)"
+[ "$(value snapshot-update-status)" = none ] || die "an Android update is pending"
+[ "$(value battery-voltage)" -ge 3900 ] || die "charge the phone first"
+slot=$(value current-slot)
+[[ "$slot" = [ab] ]] || die "the running slot is unknown"
+original="$here/original/boot_$slot.img"
+[ -f "$original" ] && (cd "$here/original" && sha256sum --quiet -c "boot_$slot.sha256") ||
+  die "the copy of the phone's original start file is missing or damaged ($original)"
+if [ "${1:-}" = --undo ]; then
+  file="$original"; echo "This puts the original start file back. Ubuntu Touch then needs ./start again."
+else
+  file="$here/boot/boot.img"; echo "The phone will start Ubuntu Touch by itself. Keep the folder $here/original, it is the way back."
+fi
+read -r -p "Type WRITE to go on: " answer
+[ "$answer" = WRITE ] || die "nothing was changed"
+fastboot flash "boot_$slot" "$file"
+[ "${1:-}" = --undo ] || fastboot reboot

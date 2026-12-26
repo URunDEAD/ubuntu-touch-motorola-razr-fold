@@ -30,7 +30,8 @@ read -r -p "Type ERASE to go on: " answer
 [ "$answer" = ERASE ] || die "nothing was changed"
 sudo -v || die "administrator rights are needed for the USB network"
 mkdir -p "$here/logs"
-ERASE_USER_DATA=yes PACKED=$(realpath "$1") SIZE=$SIZE SUM=$SUM BOOTIMG="$here/boot/install.img" "$here/tools/install-ubuntu" "$here" "$here/logs"
+SAVE_BOOT="$here/original" ERASE_USER_DATA=yes PACKED=$(realpath "$1") SIZE=$SIZE SUM=$SUM BOOTIMG="$here/boot/install.img" "$here/tools/install-ubuntu" "$here" "$here/logs"
 # The connection ends with the restart, so an answer cannot be expected.
 timeout 10 python3 -I "$here/tools/phone-shell" '/blanc-init reboot bootloader' >/dev/null 2>&1 || true
 echo "Ubuntu Touch is installed. When the phone is back in the bootloader, run ./start"
+echo "Keep the folder $here/original: it holds the phone's original start file."

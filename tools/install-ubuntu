@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Installs Ubuntu Touch on the phone's `userdata` partition. DESTROYS ALL USER DATA on the phone.
 # usage: ERASE_USER_DATA=yes install-ubuntu <build dir> <log dir>
+#   SAVE_BOOT=<dir>   first copy the running slot's `boot` partition from the phone to this directory
 # Writes `userdata` and nothing else; `boot` stays stock, so start it with: DISK=1 tools/ram-boot-ubuntu
 #   PACKED=<userdata.img.lz4> SIZE=<bytes> SUM=<sha256> BOOTIMG=<file>   finished files; size and sum are the unpacked image's
 # Needs: phone in the bootloader, images from linux/tools/build-kernel and build-rootfs (MAKE_USERDATA=1).
@@ -23,6 +24,24 @@ ONLY_SEND=1 TRIAL=1 "$HERE/ram-boot-ubuntu" "$B" storage "$LOG"
 part=$(lines 'sd[a-z]+[0-9]+' 'grep -lx PARTNAME=userdata /sys/class/block/sd*/uevent | cut -d/ -f5')
 [ "$(wc -w <<<"$part")" = 1 ] || die "expected exactly one userdata partition, got '$part'"
 disk=${part%%[0-9]*}
+# Before anything is written: without this copy there is no simple way back from a changed `boot`.
+if [ -n "${SAVE_BOOT:-}" ]; then
+  slot=$(lines '[ab]' "sed -n 's/^androidboot.slot_suffix = \"_\\([ab]\\)\"$/\\1/p' /proc/bootconfig")
+  [ -n "$slot" ] || die "the running slot is unknown"
+  boot=$(lines 'sd[a-z]+[0-9]+' "grep -lx PARTNAME=boot_$slot /sys/class/block/sd*/uevent | cut -d/ -f5")
+  [ "$(wc -w <<<"$boot")" = 1 ] || die "expected exactly one boot_$slot partition, got '$boot'"
+  bootsum=$(lines '[0-9a-f]{64}' "sha256sum /dev/$boot | cut -c1-64")
+  mkdir -p "$SAVE_BOOT"
+  sh "{ setsid nc -l -p 9101 < /dev/$boot > /dev/null 2>&1 & }" >/dev/null
+  sleep 1; timeout 120 nc -d 172.16.42.1 9101 >"$SAVE_BOOT/boot_$slot.part"
+  [ "$(sha256sum "$SAVE_BOOT/boot_$slot.part" | cut -d' ' -f1)" = "$bootsum" ] || die "the copy of boot_$slot differs from the phone's"
+  # A second installation must not replace the original with our own start file.
+  if head -c 4096 "$SAVE_BOOT/boot_$slot.part" | grep -aq 'rdinit=/blanc-init'; then echo "boot_$slot starts Ubuntu Touch already, no copy kept"
+  else
+    mv "$SAVE_BOOT/boot_$slot.part" "$SAVE_BOOT/boot_$slot.img"
+    (cd "$SAVE_BOOT" && sha256sum "boot_$slot.img" >"boot_$slot.sha256"); echo "saved the original boot_$slot"
+  fi
+fi
 sectors=$(lines '[0-9]+' "cat /sys/class/block/$part/size")
 [ "${sectors:-0}" -gt 400000000 ] || die "$part has $sectors sectors, too small for userdata"
 sh 'cat /proc/mounts' | grep -q "/dev/$part" && die "$part is mounted"

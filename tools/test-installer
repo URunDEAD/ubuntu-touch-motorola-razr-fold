@@ -41,9 +41,21 @@ good; : >"$STUB_LOG"; echo x >"$work/short.lz4"
 out=$("$kit/install" "$work/short.lz4" 2>&1 <<<ERASE) || true
 if grep -q 'is damaged' <<<"$out" && [ ! -s "$STUB_LOG" ]; then echo "ok    a damaged download"; else echo "FAIL  a damaged download"; bad=1; fi
 # The two start files do what their names say, and nothing in the kit can write by itself.
-for f in install:blanc.trial=storage start:blanc.disk=ui; do
+for f in install:blanc.trial=storage start:blanc.disk=ui boot:blanc.disk=ui; do
   if head -c 4096 "$kit/boot/${f%%:*}.img" | grep -aq "rdinit=/blanc-init ${f#*:} "; then echo "ok    ${f%%:*}.img"; else echo "FAIL  ${f%%:*}.img"; bad=1; fi
 done
+# start-by-itself writes only boot of the running slot, only after a yes, and only with a copy of the original.
+sbi() { : >"$STUB_LOG"; out=$("$kit/start-by-itself" ${3:-} 2>&1 <<<"$2") || true
+  if [ "$(cat "$STUB_LOG")" = "$1" ]; then echo "ok    start-by-itself ${3:-} '$2': ${1:-nothing written}"; else echo "FAIL  start-by-itself: $out"; cat "$STUB_LOG"; bad=1; fi; }
+good; sbi '' WRITE
+mkdir "$kit/original"; echo stock >"$kit/original/boot_b.img"; (cd "$kit/original" && sha256sum boot_b.img >boot_b.sha256)
+sbi '' no
+sbi "flash boot_b $kit/boot/boot.img
+reboot" WRITE
+sbi "flash boot_b $kit/original/boot_b.img" WRITE --undo
+sed -i 's/current-slot: b/current-slot: a/' "$STUB_VARS"; sbi '' WRITE
+good; echo changed >"$kit/original/boot_b.img"; sbi '' WRITE
+[ "$(stat -c %s "$kit/boot/boot.img")" = 100663296 ] && echo "ok    boot.img has the partition's size" || { echo "FAIL  size of boot.img"; bad=1; }
 # What the phone would unpack is what the manifest promises.
 # shellcheck source=/dev/null
 . <(grep -E '^(SIZE|SUM)=[0-9a-f]+$' "$kit/manifest")
