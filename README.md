@@ -22,7 +22,7 @@
 | Touch and rotation | Calls, SMS and mobile data | Pen tilt and hover |
 | 120 Hz | NFC and hotspot | Face unlock |
 | Wi-Fi and Bluetooth | Sleep | eSIM |
-| Fingerprint reader | Reverse charging | UWB |
+| Fingerprint reader | | UWB |
 | Pen and its button | | Desktop mode |
 | Loudspeaker and vibration | | |
 | Automatic brightness | | |
@@ -30,6 +30,7 @@
 | Hardware video playback | | |
 | GPS | | |
 | File transfer over USB | | |
+| Reverse wireless charging | | |
 
 [Full list](docs/features.md)
 
