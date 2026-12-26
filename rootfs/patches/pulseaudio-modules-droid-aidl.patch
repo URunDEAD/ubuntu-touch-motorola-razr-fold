@@ -1,10 +1,12 @@
-Subject: aidl: make capture work on Qualcomm's Android 16 HAL, and do not crash on unknown parameters
+Subject: aidl: make capture and playback work on Qualcomm's Android 16 HAL, and do not crash on unknown parameters
 
 1. Name the audio source in the mix port config of input streams. The HAL picks the capture path from it.
 2. Open streams with at least the buffer size the HAL gives in the patch (minimumStreamBufferSizeFrames).
    Shorter reads are answered with silence and no error.
 3. Return an empty string for parameters the HAL does not know. module-droid-hidl passed the NULL to
    libdbus, which aborted PulseAudio, for example after every video recording.
+4. Write the next buffer right after a write that blocked. The sink waited for the length of one more
+   buffer, but this HAL has only two of 10 ms, so playback had a gap every 21 ms.
 
 Applies after debian/patches of UBports' pulseaudio-modules-droid, branch personal/notkit/aidl-gbinder (8933dc0).
 
@@ -199,3 +201,18 @@ index 096d650..e47ee8a 100644
  };
  
  #endif /* DROID_AIDL_TYPES_H */
+diff --git a/src/droid/droid-sink.c b/src/droid/droid-sink.c
+index 5a3bffd..87fec16 100644
+--- a/src/droid/droid-sink.c
++++ b/src/droid/droid-sink.c
+@@ -395,7 +395,9 @@ static void thread_func(void *userdata) {
+                 thread_render(u);
+                 ret = thread_write(u);
+ 
+-                if (ret > 0 || u->write_time > u->write_threshold)
++                /* A write that blocked means that the HAL has just used up a buffer and wants the
++                 * next one, so do not wait any longer: a HAL with only two short buffers runs dry. */
++                if (ret > 0)
+                     sleept = u->buffer_time;
+ 
+                 pa_rtpoll_set_timer_relative(u->rtpoll, sleept);

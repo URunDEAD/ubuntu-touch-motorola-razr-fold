@@ -97,7 +97,7 @@
 | Feature | |
 |---|:---:|
 | Earphones | 🧪 |
-| Loudspeaker | ✅ |
+| Loudspeaker | 🧪 |
 | Microphone | ✅ |
 | Volume control | ✅ |
 
@@ -146,7 +146,7 @@
 | Fast wired charging | 🧪 |
 | Desktop mode on an external display | ❌ |
 | Barometer, compass, step counter | 🧪 |
-| Chop for torch | 🧪 |
+| Chop for torch | ✅ |
 | Flip to silence | 🧪 |
 | Lift gestures | ❌ |
 | Two-cell battery reporting | ✅ |
