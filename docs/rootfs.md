@@ -183,7 +183,9 @@ To allow a partition, list its name in `/usr/share/blanc/write-allow` in the ove
   on the thread that reads the modem's answers, which looks like a dead modem. Look for `Waited one second for` in `logcat`.
 - **The cover display blocks sleep.** The bootloader leaves it on, and the display driver then refuses every suspend. The composer believes it is
   off, so it has to be switched on, given one black frame, and switched off.
-- **Clock.** The clock chip cannot be set; Android keeps an offset in `ats_2` on `persist`. The vendor's `time_daemon` sets the system clock to
+- **Clock.** The clock chip cannot be set; Android keeps an offset in `ats_2` on `persist`. Once the chip began at 0 again, after a restart forced with the
+  keys, and the offset gave a time nine months ago. `blanc-boot clock` then goes on from the last time the system has seen. The clock is slow by the time in between until
+  the phone is online. The vendor's `time_daemon` sets the system clock to
   the image's build date at start, so it runs without `CAP_SYS_TIME`.
 - **Brightness.** repowerd takes the first backlight it finds, which is the cover display's. Its unit sees only the inner one.
 - **Order.** The location service looks for the GPS driver only once, so it starts after it.
