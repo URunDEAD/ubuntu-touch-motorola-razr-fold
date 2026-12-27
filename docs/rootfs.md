@@ -224,7 +224,8 @@ To allow a partition, list its name in `/usr/share/blanc/write-allow` in the ove
   any monitor: opening and closing the phone quickly could leave the display dark. Fixed in the patch.
 - **Trying a small change.** `tools/try-files` puts single changed files over the system of the running phone until its next restart, and restarts
   the services that use them. Several tried changes then go into one full update with `tools/update-ubuntu`.
-- **Logs.** `tools/phone-logs` collects what the phone wrote about fingerprint, monitor and pen.
+- **Logs.** `tools/phone-logs` collects what the phone wrote about fingerprint, monitor and pen. The vendor's touch driver writes the place of every touch into
+  the kernel log, also while the passcode is typed. Only root may read that log, and `phone-logs` leaves those lines out. Take them out of any other copy too.
 - **Pen mode.** The touch driver looks for a pen only in this mode, and drops it when a display sleeps. That also happens on folding, while the
   screen stays on, so `blanc-input` switches it on again after the hinge moves as well. Stopping `blanc-pen.service` leaves the mode.
 - **Pen pressure.** Mir asks for it through a function that only Ubuntu's old libinput had (`libinput_event_touch_get_pressure`), and else
@@ -276,7 +277,7 @@ Watch USB from the computer with `sudo dmesg -w`. "Serial" is the journal on `/d
 | 13 | Screen stays black in stage `ui` | Composer or mapper not usable through libhybris | `test_hwcomposer`; `journalctl -b -u lightdm`; `/var/log/lightdm`; `getprop init.svc.vendor.qti.hardware.display.composer` |
 | 14 | Picture on the wrong or on both displays | The cover panel appears as a second display | Compare `/sys/class/drm/card0-DSI-*/{status,dpms}`; display 0 of the composer is the inner panel |
 | 15 | Picture, but no touch | `odm_tsc` or `goodix_brl_thp` not running | `lsmod \| grep goodix`; `getprop init.svc.odm_tsc`; `ls -l /dev/thp /dev/input_agent`; `sudo test_input` or `sudo od -tx1 /dev/input/eventN` for the `gdix_input_agent` device |
-| 16 | Touch works, but apps close at once | AppArmor rules or static TLS space | `dmesg \| grep DENIED`; look for "cannot allocate memory in static TLS block" |
+| 16 | Touch works, but apps close at once | AppArmor rules or static TLS space | `sudo dmesg \| grep DENIED`; look for "cannot allocate memory in static TLS block" |
 | 17 | No sound, Bluetooth, sensors or mobile network | A service gave up before its driver was ready | `systemctl status pulseaudio --user`, `bluebinder`, `sensorfwd`, `ofono` |
 
 ## Credits

@@ -26,8 +26,10 @@ PHONE
 )
 root() { echo "${PASSWORD:-}" | phone "sudo -S -p '' sh -c '$1' 2>&1" || true; }
 root "$sections" > "$out/summary.txt"
-root 'dmesg' > "$out/kernel.txt"
-root 'lxc-attach -n android -- /system/bin/logcat -d -b all' > "$out/android.txt"
+# The touch driver logs where each finger was, also on the passcode's keys. That stays on the phone.
+no_touches() { grep -avE 'touch_health|Finger ?\[|pen_action' || true; }
+root 'dmesg' | no_touches > "$out/kernel.txt"
+root 'lxc-attach -n android -- /system/bin/logcat -d -b all' | no_touches > "$out/android.txt"
 root 'journalctl -b --no-pager' > "$out/journal.txt"
 grep -q '===== crashes' "$out/summary.txt" || { echo "the phone refused; is PASSWORD right?" >&2; exit 1; }
 echo "saved in $out"

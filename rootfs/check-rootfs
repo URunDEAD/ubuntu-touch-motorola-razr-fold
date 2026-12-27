@@ -78,6 +78,7 @@ done
 ! ls "$m"/etc/ssh/ssh_host_* >/dev/null 2>&1; ok $? "no SSH host key is baked in"
 
 # Contents
+grep -qx 'kernel.dmesg_restrict = 1' "$m/usr/lib/sysctl.d/99-blanc.conf"; ok $? "only root reads the kernel log, which holds every touch"
 grep -q '^lxc.mount.entry = tmpfs cache tmpfs ' "$m/var/lib/lxc/android/config"; ok $? "Android has a /cache of its own"
 for t in mke2fs e2fsck losetup; do [ -x "$m/usr/sbin/$t" ]; ok $? "$t is there, for Android's data"; done
 [ "$(raw "stat /var/lib/lxc/android/android-rootfs.img" | grep -o 'Size: [0-9]*' | head -1)" = "Size: 437870592" ]; ok $? "Halium system image has the expected size"
