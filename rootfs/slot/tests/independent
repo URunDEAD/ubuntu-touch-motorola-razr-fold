@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Runs the finished program on disk images and judges it with a table reader of its own.
+
+Nothing here is shared with the program: the images, the checksums (zlib) and the bits are written out again from the UEFI
+specification and from the flags' published meaning. usage: tests/independent <blanc-slot>"""
+import hashlib, os, resource, shutil, struct, subprocess, sys, tempfile, zlib
+
+EXE = os.path.abspath(sys.argv[1])
+B = 4096
+SIZES = dict(sda=4096, sdb=4096, sdc=4096, sdd=307200, sde=124323840, sdf=307200)
+TOP = tempfile.mkdtemp(prefix="blanc-slot-")
+failed = []
+
+def entry(name, first, last, attributes):
+    kind = hashlib.md5(name.encode()).digest()
+    return kind + kind[::-1] + struct.pack("<QQQ", first, last, attributes) + name.encode("utf-16le").ljust(72, b"\0")
+
+def header(my, other, first, last, guid, at, count, entries):
+    h = struct.pack("<8sIIIIQQQQ16sQIII", b"EFI PART", 0x10000, 92, 0, 0, my, other, first, last, guid, at, count, 128, zlib.crc32(entries))
+    return h[:16] + struct.pack("<I", zlib.crc32(h)) + h[20:]
+
+# 48,49 priority  50 active  51,52,53 attempts  54 successful  55 unbootable
+A = 0x00DA << 48  | 0x48        # slot a: priority 2, 3 attempts, successful, unbootable
+B1 = 0x000F << 48 | 0x48        # slot b: priority 3, active, 1 attempt
+OTHER = 0x0040 << 48 | 0x68
+
+def table(name, b=B1, a=A, extra=()):
+    """The entries of one disk."""
+    if name == "sdd": e = [("uefi_a", 32, 2591, OTHER), ("boot_a", 190208, 214783, a), ("logo_a", 214784, 231167, OTHER)]
+    elif name == "sdf": e = [(f"part{i}_b", 32 + 64 * i, 95 + 64 * i, OTHER) for i in range(34)] + [("boot_b", 190208, 214783, b), ("init_boot_b", 214784, 216831, OTHER)]
+    else: e = [(f"{name}1", 32, 63, 0), (f"{name}2", 64, 200, 0)]
+    e = e + list(extra)
+    count = max(43, len(e)) if name == "sdf" else len(e)
+    return b"".join(entry(*x) for x in e).ljust(count * 128, b"\0")
+
+def write(path, name, entries, last=None, gap=0, primary=True, backup=True, guid=None, primary_entries=None):
+    n = SIZES[name]; guid = guid or hashlib.md5(name.encode()).digest(); count = len(entries) // 128
+    blocks = -(-len(entries) // B); at = n - 1 - gap - blocks; last = last or at - 1
+    with open(path, "r+b" if os.path.exists(path) else "w+b") as f:
+        f.truncate(n * B)
+        f.write(b"\xEE" * B)
+        if primary:
+            f.seek(B); p = primary_entries or entries
+            f.write(header(1, n - 1, 6, last, guid, 2, count, p).ljust(B, b"\0") + p.ljust(blocks * B, b"\0"))
+        if backup:
+            f.seek(at * B); f.write(entries.ljust(blocks * B, b"\0")); f.write(b"\x77" * gap * B)
+            f.write(header(n - 1, 1, 6, last, guid, at, count, entries).ljust(B, b"\0"))
+        # Personal data right behind the first and right before the last table area.
+        f.seek(32 * B); f.write(b"SECRET-FIRST".ljust(B, b"s")); f.seek((last - 0) * B)
+        if gap == 0: f.write(b"SECRET-LAST".ljust(B, b"s"))
+
+class Case:
+    def __init__(self, title):
+        self.title, self.dir = title, tempfile.mkdtemp(dir=TOP)
+        for n in SIZES: write(self.path(n), n, table(n))
+    def path(self, n): return os.path.join(self.dir, n)
+    def edit(self, n, at, data):
+        with open(self.path(n), "r+b") as f: f.seek(at); f.write(data)
+    def read(self, n, at, size):
+        with open(self.path(n), "rb") as f: f.seek(at); return f.read(size)
+    def ends(self, n): return self.read(n, 0, 40 * B), self.read(n, (SIZES[n] - 40) * B, 40 * B)
+    def all(self): return {n: self.ends(n) for n in SIZES}
+    def run(self, *words, disks=None):
+        d = ",".join(self.path(n) for n in (disks or SIZES))
+        r = subprocess.run([EXE, "--disks", d, *words], capture_output=True, text=True, cwd=self.dir)
+        if r.returncode == 101 or "panicked" in r.stderr: self.check(False, "the program panicked: " + r.stderr[:200])
+        return r
+    def check(self, good, what):
+        print("ok  " if good else "FAIL", f"{self.title}: {what}")
+        if not good: failed.append(f"{self.title}: {what}")
+    def refuses(self, *words, why="", **k):
+        before = self.all(); r = self.run(*words, **k)
+        self.check(r.returncode != 0 and self.all() == before and why in r.stdout + r.stderr, f"{' '.join(words)} refused, nothing written ({(r.stderr.strip().splitlines() or ['no message'])[-1][:110]})")
+    def dump(self, name="saved"):
+        r = self.run("dump", name); self.check(r.returncode == 0, f"dump {name} {r.stderr.strip()[:100]}")
+
+def expected(c, attributes):
+    """The image as it must be: written again from nothing with other attributes of boot_b."""
+    want = Case("expected"); write(want.path("sdf"), "sdf", table("sdf", b=attributes)); return want.ends("sdf")
+
+NEW = 0x004F << 48 | 0x48
+
+c = Case("normal"); before = c.all()
+c.dump(); c.check(c.all() == before, "dump changes nothing")
+saved = {f: open(os.path.join(c.dir, "saved", f), "rb").read() for f in os.listdir(os.path.join(c.dir, "saved"))}
+sums = dict(reversed(l.split("  ")) for l in saved["SHA256SUMS"].decode().splitlines())
+c.check(len(sums) == 18 and all(hashlib.sha256(saved[f]).hexdigest() == s for f, s in sums.items()), "checksums of 18 files")
+c.check(all(saved[f"{n}-first.bin"] == before[n][0][:len(saved[f"{n}-first.bin"])] and before[n][1].endswith(saved[f"{n}-last.bin"]) and len(saved[f"{n}-last.bin"]) >= 2 * B for n in SIZES), "saved parts are the disk's")
+c.check(not any(b"SECRET" in d for d in saved.values()), "no content of partitions was saved")
+r = c.run("check"); c.check(r.returncode == 0 and c.all() == before and "0f -> 4f" in r.stdout, "check changes nothing and names the byte")
+c.refuses("mark", "saved", why="--write is missing")
+c.refuses("mark", "nothing-here", "--write")
+r = c.run("mark", "saved", "--write"); c.check(r.returncode == 0, "mark")
+c.check(c.ends("sdf") == expected(c, NEW), "boot_b has bit 54 and nothing else is different")
+c.check(all(c.ends(n) == before[n] for n in SIZES if n != "sdf"), "the other disks are as before")
+c.refuses("mark", "saved", "--write"); c.dump("second"); c.refuses("mark", "second", "--write", why="already")
+c.refuses("undo", "saved", why="--write is missing")
+r = c.run("undo", "saved", "--write"); c.check(r.returncode == 0 and c.all() == before, "undo gives back the same disk")
+
+for title, b in {"not active": 0x000B, "unbootable": 0x008F, "no attempts": 0x0007, "successful": 0x004F, "unbootable and successful": 0x00CF}.items():
+    c = Case(title); write(c.path("sdf"), "sdf", table("sdf", b=b << 48 | 0x48)); c.dump(); c.refuses("mark", "saved", "--write"); c.refuses("check")
+for left in range(1, 8):
+    c = Case(f"{left} attempts"); write(c.path("sdf"), "sdf", table("sdf", b=(7 | left << 3) << 48 | 0x48)); c.dump()
+    c.check(c.run("mark", "saved", "--write").returncode == 0 and c.ends("sdf") == expected(c, (0x47 | left << 3) << 48 | 0x48), "marked, attempts kept")
+
+c = Case("slot a bootable"); write(c.path("sdd"), "sdd", table("sdd", a=0x005A << 48)); c.dump(); c.refuses("mark", "saved", "--write", why="slot a")
+c = Case("no slot a"); c.dump(); c.refuses("mark", "saved", "--write", why="boot_a", disks=["sda", "sdf"])
+c = Case("two boot_a"); write(c.path("sde"), "sde", table("sde", extra=[("boot_a", 300, 400, A)])); c.dump(); c.refuses("mark", "saved", "--write", why="two disks")
+c = Case("two boot_b"); write(c.path("sde"), "sde", table("sde", extra=[("boot_b", 300, 400, B1)])); c.dump(); c.refuses("mark", "saved", "--write", why="two disks")
+c = Case("boot_b twice on the disk"); write(c.path("sdf"), "sdf", table("sdf", extra=[("boot_b", 214900, 215000, B1)])); c.refuses("check", why="twice")
+c = Case("disk changed after dump"); c.dump(); write(c.path("sdf"), "sdf", table("sdf", b=0x0017 << 48 | 0x48)); c.refuses("mark", "saved", "--write", why="saved table is not")
+c = Case("damaged dump"); c.dump(); p = os.path.join(c.dir, "saved", "sdf-last.bin"); d = bytearray(open(p, "rb").read()); d[-B + 95] ^= 1; open(p, "wb").write(d)
+c.refuses("mark", "saved", "--write", why="SHA256SUMS"); c.refuses("undo", "saved", "--write")
+
+# Headers with a right checksum and a wrong word in them.
+E = table("sdf"); N = SIZES["sdf"]; G = hashlib.md5(b"sdf").digest(); at = N - 3; ok = dict(my=1, other=N - 1, first=6, last=at - 1, guid=G, at=2, count=43)
+for title, k in {"primary says it is elsewhere": dict(my=2), "backup said to be elsewhere": dict(other=N - 2), "entries elsewhere": dict(at=3), "entries beyond everything": dict(at=2**64 - 1),
+                 "fewer entries": dict(count=42), "other disk number": dict(guid=b"x" * 16), "other last block": dict(last=at - 2), "partitions over the table": dict(first=2), "usable beyond the disk": dict(last=N + 5)}.items():
+    c = Case(title); v = {**ok, **k}; c.edit("sdf", B, header(v["my"], v["other"], v["first"], v["last"], v["guid"], v["at"], v["count"], E[:v["count"] * 128])); c.refuses("check")
+for title, at_ in {"primary header": B + 60, "primary entries": 2 * B + 40, "primary, second block": 3 * B + 300, "backup header": (N - 1) * B + 60, "backup entries": (N - 3) * B + 40}.items():
+    c = Case("damaged " + title); before = c.all(); c.dump(); c.edit("sdf", at_, b"\xA5"); c.refuses("mark", "saved", "--write")
+    r = c.run("undo", "saved", "--write"); c.check(r.returncode == 0 and c.all() == before, "undo repairs it")
+c = Case("two different whole copies"); write(c.path("sdf"), "sdf", E, primary_entries=table("sdf", b=NEW)); c.refuses("check", why="do not agree")
+
+c = Case("both copies allow partitions over the table")
+for my, other, where in ((1, N - 1, 2), (N - 1, 1, at)): c.edit("sdf", my * B, header(my, other, 2, at - 1, G, where, 43, E))
+c.refuses("check", why="does not fit")
+
+c = Case("both copies gone"); before = c.all(); c.dump(); c.edit("sdf", B, bytes(3 * B)); c.edit("sdf", (N - 3) * B, bytes(3 * B)); c.refuses("mark", "saved", "--write")
+r = c.run("undo", "saved", "--write"); c.check(r.returncode == 0 and c.all() == before, "undo repairs it")
+c = Case("both gone, two disks of that size without a table"); c.dump(); c.edit("sdf", B, bytes(B)); c.edit("sdf", (N - 1) * B, bytes(B)); c.edit("sdd", B, bytes(B)); c.edit("sdd", (N - 1) * B, bytes(B))
+c.refuses("undo", "saved", "--write", why="which disk")
+c = Case("disks have other names after a restart"); before = c.all(); c.dump(); c.run("mark", "saved", "--write"); os.rename(c.path("sdf"), c.path("sdz")); SIZES["sdz"] = N
+r = c.run("undo", "saved", "--write", disks=["sda", "sdz"]); c.check(r.returncode == 0 and c.ends("sdz") == before["sdf"], "undo finds the disk"); del SIZES["sdz"]
+c = Case("one disk cannot be opened"); before = c.all(); c.dump(); c.run("mark", "saved", "--write"); d = f"{c.path('missing')},{c.path('sdf')}"
+r = subprocess.run([EXE, "--disks", d, "undo", "saved", "--write"], cwd=c.dir, capture_output=True); c.check(r.returncode == 0 and c.all() == before, "undo goes on without it")
+c.dump("again"); c.refuses("mark", "again", "--write", why="missing", disks=[*SIZES, "missing"])
+def wipe(c, n):
+    for at_ in (B, (SIZES[n] - 1) * B): c.edit(n, at_, bytes(B))
+c = Case("the right disk is missing and another of its size has no table"); c.dump(); wipe(c, "sdd")
+c.refuses("undo", "saved", "--write", why="which disk", disks=[*(n for n in SIZES if n != "sdf"), "missing"])
+c.refuses("undo", "saved", "--write", why="which disk", disks=[n for n in SIZES if n != "sdf"])
+c = Case("both gone, dump of a slot that does not start"); write(c.path("sdf"), "sdf", table("sdf", b=0x0007 << 48 | 0x48)); before = c.all(); c.dump(); wipe(c, "sdf")
+r = c.run("undo", "saved", "--write"); c.check(r.returncode == 0 and c.all() == before, "undo puts it back: better than no table")
+c = Case("dump of a slot without attempts"); write(c.path("sdf"), "sdf", table("sdf", b=0x0007 << 48 | 0x48)); c.dump(); write(c.path("sdf"), "sdf", table("sdf")); c.refuses("undo", "saved", "--write", why="would not start")
+
+# A limit on the size of files makes the write to the backup copy fail and sends a signal that would end the program.
+c = Case("a write fails and a signal waits"); before = c.all(); c.dump(); small = lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (100 * B,) * 2)
+for words in (["mark", "saved", "--write"], ["undo", "saved", "--write"]):
+    r = subprocess.run([EXE, "--disks", ",".join(c.path(n) for n in SIZES), *words], cwd=c.dir, capture_output=True, text=True, preexec_fn=small)
+    c.check(r.returncode == 1 and "DO NOT RESTART" in r.stderr and c.all() == before, f"{words[0]} still says so")
+c = Case("dump of a slot that does not start"); write(c.path("sdf"), "sdf", table("sdf", b=0x008F << 48 | 0x48)); c.dump(); write(c.path("sdf"), "sdf", table("sdf")); c.refuses("undo", "saved", "--write", why="would not start")
+c = Case("dump of a slot that is not active"); write(c.path("sdf"), "sdf", table("sdf", b=0x000B << 48 | 0x48)); c.dump(); write(c.path("sdf"), "sdf", table("sdf")); c.refuses("undo", "saved", "--write", why="would not start")
+c = Case("dump with other partitions"); c.dump(); e = bytearray(E); e[34 * 128 + 40] ^= 1; write(c.path("sdf"), "sdf", bytes(e)); c.refuses("undo", "saved", "--write", why="other partitions")
+
+c = Case("a partition behind the last usable block"); c.edit("sda", 4093 * B, bytes(B)); e = table("sda", extra=[("late", 300, 4080, 0)]); write(c.path("sda"), "sda", e, last=2000); c.edit("sda", 4070 * B, b"SECRET-LATE"); c.dump()
+c.check(not any(b"SECRET" in open(os.path.join(c.dir, "saved", f), "rb").read() for f in os.listdir(os.path.join(c.dir, "saved"))), "its content is not saved")
+c = Case("blocks between entries and header"); write(c.path("sdf"), "sdf", E, gap=2); c.dump(); c.run("mark", "saved", "--write")
+c.check(c.read("sdf", (N - 3) * B, 2 * B) == b"\x77" * 2 * B and c.run("check").stderr.count("already") == 1, "stay as they are")
+
+c = Case("arguments"); c.dump()
+for words in (["--dry-run", "mark", "saved", "--write"], ["mark"], ["mark", "saved", "more", "--write"], [], ["check", "--force"], ["dump"], ["erase", "x"]): c.refuses(*words)
+for words in (["check", "--disks"], ["--disks", "--write", "mark", "x"]):
+    r = subprocess.run([EXE, *words], capture_output=True, text=True); c.check(r.returncode == 2 and "usage" in r.stderr, f"{' '.join(words)}: usage")
+
+shutil.rmtree(TOP)
+print(f"{len(failed)} failed" if failed else "all passed"); sys.exit(bool(failed))
