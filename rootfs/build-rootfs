@@ -117,6 +117,8 @@ sha256sum -c --quiet <<<"c05157906d6423827fbf8dedbccd589b616d2a9045d582e76c56512
 chmod 755 "${svc%/*}" "$svc"
 chown -R 0:0 "$ov"
 cp -a --remove-destination "$ov/." "$tree/"
+# Android gets a /cache of its own in memory. Ubuntu Touch's lies on userdata, and Android must not write there (docs/rootfs.md).
+printf '\n%s\n' 'lxc.mount.entry = tmpfs cache tmpfs nosuid,nodev,size=64m,mode=0770,uid=1000,gid=2001 0 0' >>"$tree/var/lib/lxc/android/config"
 glib-compile-schemas "$tree/usr/share/glib-2.0/schemas"
 # At boot, systemd moves a clock that is far behind forward to the date of this file.
 touch "$tree/usr/lib/clock-epoch"

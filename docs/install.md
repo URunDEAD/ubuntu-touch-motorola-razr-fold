@@ -96,4 +96,4 @@ razr-fold-ubuntu-touch/tools/update-ubuntu ubuntu.img
 ```
 
 Apps, files and settings stay. Restart the phone and run the `start` of the new installer, or its `start-by-itself` if the phone starts without the
-computer (it needs the folder `original` of the old installer beside it).
+computer (it needs the folder `original` of the old installer beside it). The first start after an update from an older version can take a minute longer, because Android's data moves into a file of its own.

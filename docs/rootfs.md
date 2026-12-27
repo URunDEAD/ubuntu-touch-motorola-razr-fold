@@ -114,6 +114,20 @@ data are kept on `userdata`.
 - *Step 2, also `boot`:* the phone starts Ubuntu Touch by itself. The way back then also needs the stock `boot` image. Writing `boot` limits the phone
   to seven starts until the system has marked the slot, see [slots.md](slots.md).
 
+**Android's data.** When Android's init ends in an orderly way and cannot unmount `/data`, it orders the kernel to shut that filesystem down
+(`EXT4_IOC_SHUTDOWN`). `/data` was a folder of `userdata`, so `/home` and the system image would have gone down with it: input/output errors until a restart.
+Now `/data` is a filesystem of its own, in the file `android-data/blanc-data.img` on `userdata` (2 GiB, or twice the content, all of it reserved).
+
+- `blanc-boot data` runs before Android's partitions are mounted. At the first start it copies the old files into a new image. The image gets its name when it is
+  complete, and only then the old files go. After a power cut the copy starts anew or the removal goes on.
+- If there is not enough space, Android sees its old data and writes to memory. The next start tries again. An image that cannot be repaired
+  stays where it is, and Android starts with empty data in memory.
+- After init has ended, `sudo systemctl restart lxc-android-config` mounts the filesystem again.
+- The container has a `/cache` of its own in memory. Ubuntu Touch's `/cache` stays a folder on `userdata`, where `blanc-init` finds the order to reset the phone.
+- Going back to an older system image starts Android with empty data. Back on the new one, the image counts, and what the older one wrote is removed.
+- Tested with `tools/test-in-vm`: move, full disk, damaged image, reset, the order itself, and power cuts. A cut there loses what the system had in memory, but not
+  what the disk had only in its own cache. Halium's real init ended in an emulated machine with `/data` in such a file, and the rest stayed writable. Nothing of this
+  has run on a phone yet.
 
 **Updating an installed system.** `tools/update-ubuntu <ubuntu.img>` replaces the system image over USB and keeps `/home`, settings and Android's
 data. It checks the copy on the phone before using it, and keeps the previous image as `ubuntu.img.old`.
@@ -237,7 +251,7 @@ To allow a partition, list its name in `/usr/share/blanc/write-allow` in the ove
 | SELinux | domain `odm_tsc`; types `thp_device`, `vendor_touch_data_file`. No checks in its code were found, so it should run with SELinux off | domains `hal_mottouch_default`, `hal_motstylus_default`; needs only the service manager |
 
 All of this is in the vendor partition and its `.rc` files are left unchanged, so the container should start it. `/data` must be writable, which it is
-(it lives in `/userdata/android-data`). Confirmed: it runs, and the interface receives its touches.
+(it lives in a file in `/userdata/android-data`). Confirmed: it runs, and the interface receives its touches.
 
 ## Likely first-boot failures, in order
 
