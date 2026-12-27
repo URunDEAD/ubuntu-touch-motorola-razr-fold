@@ -19,6 +19,7 @@ Everything above the kernel. The system can run from memory (route A) or install
 | `display-rate` | [Rust program](../rootfs/display-rate): sets the inner display to 120 Hz before the compositor starts |
 | `input` | [Rust program](../rootfs/input): passes the pens of both displays on as touch, and a double tap as the wake-up key |
 | `gestures` | [Rust program](../rootfs/gestures): two chops switch the torch, and the phone is silent while it lies on its face. Both can be switched on in the settings |
+| `slot` | [Rust program](../rootfs/slot): marks slot b as successfully started, see [slots.md](slots.md) |
 | `reverse-charge` | [Rust program](../rootfs/reverse-charge): charges other devices on the back of the phone while the switch on the battery page is on |
 | `connectivity-native` | [Rust library](../rootfs/connectivity-native): stand-in the modem's network daemon is linked against |
 | Patched packages | [`rootfs/patches`](../rootfs/patches/README.md): camera, sound and frame rate fixes, passed in as `LOCAL_DEBS` |
@@ -110,7 +111,9 @@ data are kept on `userdata`.
 - **"Reset phone" in Settings:** Ubuntu Touch writes `format data` into `/cache/recovery/ubuntu_command` and would restart into its own recovery, which this
   port does not have. `blanc_system_image.py` makes that an ordinary restart, and `blanc-init` erases `user-data`, `system-data`, `android-data` and the
   switch files before it mounts anything. The root image stays. An interrupted reset is finished at the next start.
-- *Step 2, also `boot`:* the phone starts Ubuntu Touch by itself. The way back then also needs the stock `boot` image.
+- *Step 2, also `boot`:* the phone starts Ubuntu Touch by itself. The way back then also needs the stock `boot` image. Writing `boot` limits the phone
+  to seven starts until the system has marked the slot, see [slots.md](slots.md).
+
 
 **Updating an installed system.** `tools/update-ubuntu <ubuntu.img>` replaces the system image over USB and keeps `/home`, settings and Android's
 data. It checks the copy on the phone before using it, and keeps the previous image as `ubuntu.img.old`.
@@ -157,6 +160,7 @@ It does **not** stop kernel code that submits its own writes, for example throug
 | `init.mmi.wls.sh` | Asks the wireless charging chip to update its firmware after every boot | Replaced by an empty script |
 | Android `init`, reboot to recovery or bootloader | Writes a command to `misc`. `init.mmi.rc` does this if modem detection fails | Write-protected |
 | Boot control HAL | Can change slot flags in the partition table | Nothing calls it. The table of the disk that holds userdata stays writable in route B |
+| `blanc-slot` | Sets one flag of `boot_b` in the partition table | Meant so, once after `boot` was written, before anything is mounted: [slots.md](slots.md) |
 | Secure storage (`qseecomd`, KeyMint, fingerprint) | Uses the UFS RPMB area through a separate interface | **Not blocked.** Android does the same at each boot |
 | `factory-wipe.service` | Runs only if `/userdata/.factory_wipe` exists. It removes the marker and powers off; the initramfs or recovery would do the wipe | Do not create the marker |
 | `userdata-SWAP.img.swap`, `zram-touch`, `fstrim.timer` | Swap file only if `/userdata/SWAP.img` exists; zram is memory; trim affects mounted, writable filesystems only | Nothing to do |
@@ -164,7 +168,7 @@ It does **not** stop kernel code that submits its own writes, for example throug
 If the guard cannot protect every partition, it fails, and neither the Android mounts nor the container start. SSH still works.
 To allow a partition, list its name in `/usr/share/blanc/write-allow` in the overlay. Do not do this without a backup of that partition.
 
-**Slot flags:** the bootloader counts failed starts of a slot that is not marked successful and may then switch slots, which
+**Slot flags:** the bootloader counts the starts of a slot that is not marked successful ([slots.md](slots.md)) and may then switch slots, which
 [safety.md](https://github.com/URunDEAD/linux-motorola-razr-fold/blob/main/docs/safety.md) forbids. Check `slot-successful` and `slot-retry-count` with `getvar all` before and after each test.
 
 ## Display, sensors, Bluetooth, sound

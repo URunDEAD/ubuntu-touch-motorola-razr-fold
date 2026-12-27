@@ -21,7 +21,7 @@ export PATH="$work/bin:$PATH" STUB_VARS="$work/vars" STUB_LOG="$work/log"
 good() {
   printf '(bootloader) %s\n' 'product: blanc' 'securestate: flashing_unlocked:SDP' 'battery-voltage: 4300' \
     'ro.build.fingerprint[0]: motorola/blanc_ge/blanc:16/W3WB36.' 'ro.build.fingerprint[1]: 36-123-2/a0723-edb3f:user/release-' \
-    'current-slot: b' 'slot-successful:_b: yes' 'snapshot-update-status: none' >"$STUB_VARS"
+    'current-slot: b' 'slot-successful:_b: yes' 'slot-retry-count:_b: 6' 'slot-unbootable:_a: yes' 'slot-unbootable:_b: no' 'snapshot-update-status: none' >"$STUB_VARS"
 }
 expect() { # <text that must appear> <answer typed>
   : >"$STUB_LOG"
@@ -34,7 +34,8 @@ good; sed -i 's/: blanc$/: other/' "$STUB_VARS"; expect 'not a Motorola Razr Fol
 good; sed -i 's/flashing_unlocked/flashing_locked/' "$STUB_VARS"; expect 'bootloader is locked' ERASE
 good; sed -i 's/4300/3500/' "$STUB_VARS"; expect 'charge the phone' ERASE
 good; sed -i 's/36-123-2/36-200-1/' "$STUB_VARS"; expect 'but this was made for' ERASE
-good; sed -i 's/slot-successful:_b: yes/slot-successful:_b: no/' "$STUB_VARS"; expect 'unexpected slot state' ERASE
+good; sed -i 's/slot-successful:_b: yes/slot-successful:_b: no/; s/count:_b: 6/count:_b: 0/' "$STUB_VARS"; expect 'no start without the computer is left' ERASE
+good; sed -i 's/unbootable:_b: no/unbootable:_b: yes/' "$STUB_VARS"; expect 'out of use' ERASE
 good; sed -i 's/status: none/status: merging/' "$STUB_VARS"; expect 'an update is pending' ERASE
 # A damaged download.
 good; : >"$STUB_LOG"; echo x >"$work/short.lz4"
@@ -44,6 +45,8 @@ if grep -q 'is damaged' <<<"$out" && [ ! -s "$STUB_LOG" ]; then echo "ok    a da
 for f in install:blanc.trial=storage start:blanc.disk=ui boot:blanc.disk=ui; do
   if head -c 4096 "$kit/boot/${f%%:*}.img" | grep -aq "rdinit=/blanc-init ${f#*:} "; then echo "ok    ${f%%:*}.img"; else echo "FAIL  ${f%%:*}.img"; bad=1; fi
 done
+if head -c 4096 "$kit/boot/boot.img" | grep -aq ' blanc.from=boot ' && ! head -c 4096 "$kit/boot/start.img" | grep -aq blanc.from; then
+  echo "ok    only boot.img lets the system mark the slot"; else echo "FAIL  blanc.from=boot"; bad=1; fi
 # start-by-itself writes only boot of the running slot, only after a yes, and only with a copy of the original.
 sbi() { : >"$STUB_LOG"; out=$("$kit/start-by-itself" ${3:-} 2>&1 <<<"$2") || true
   if [ "$(cat "$STUB_LOG")" = "$1" ]; then echo "ok    start-by-itself ${3:-} '$2': ${1:-nothing written}"; else echo "FAIL  start-by-itself: $out"; cat "$STUB_LOG"; bad=1; fi; }

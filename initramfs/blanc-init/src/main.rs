@@ -11,6 +11,7 @@ mod boot;
 mod charge;
 mod modules;
 mod reset;
+mod slot;
 
 use std::ffi::CString;
 use std::fs::{self, File};

@@ -11,6 +11,7 @@ sections=$(cat <<'PHONE'
 s() { printf "\n===== %s\n" "$1"; }
 a() { lxc-attach -n android -- /system/bin/"$@"; }
 s version; sha256sum /userdata/ubuntu.img; uptime
+s slot; /usr/libexec/blanc/blanc-boot slot; cat /userdata/.blanc-slot/result.txt
 s services; systemctl --no-pager status blanc-shared-secret biometryd blanc-pen blanc-usb aethercast; systemctl --failed
 s "shared secret"; journalctl -b --no-pager -u blanc-shared-secret
 s biometryd; journalctl -b --no-pager -u biometryd

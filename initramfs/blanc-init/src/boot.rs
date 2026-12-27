@@ -232,14 +232,20 @@ fn mount_installed(at: &str) -> io::Result<()> {
     let node = format!("/dev/{part}");
     mount(&node, at, "ext4", libc::MS_RDONLY, "noload")?;
     let found = Path::new(&format!("{at}/{INSTALLED}")).is_file();
+    let note = crate::slot::note(at);
     run(&["umount", at])?;
     if !found {
         return Err(io::Error::other(format!("no {INSTALLED} on {node}")));
     }
+    let marked = note.is_some_and(|n| crate::slot::mark(&n));
     for d in [&disk, &part] {
         crate::set_read_only(d, false)?;
     }
-    mount(&node, at, "ext4", libc::MS_NOATIME | libc::MS_NOSUID | libc::MS_NODEV, "")
+    mount(&node, at, "ext4", libc::MS_NOATIME | libc::MS_NOSUID | libc::MS_NODEV, "")?;
+    if marked {
+        check("slot", crate::slot::keep(at));
+    }
+    Ok(())
 }
 
 fn switch(mode: Mode, stage: &str, guarded: bool) -> io::Result<()> {

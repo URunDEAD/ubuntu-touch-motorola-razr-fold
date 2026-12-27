@@ -12,8 +12,9 @@ curl -gfsSL --retry 3 -o "$dir/busybox.deb" https://snapshot.debian.org/file/7eb
 sha256sum --quiet -c <<<"8dd029ee90f1119c42d7d50ec541b782f6e6f31a19bc97cb29fcc940951411e2  $dir/busybox.deb"
 dpkg-deb --fsys-tarfile "$dir/busybox.deb" | tar -xO ./usr/bin/busybox >"$dir/busybox"
 (cd "$here/blanc-init" && CARGO_TARGET_DIR="$dir/cargo" cargo build --release --locked --quiet)
-cp "$dir/cargo/aarch64-unknown-linux-musl/release/blanc-init" "$dir/blanc-init"
-chmod 755 "$dir/busybox" "$dir/blanc-init"
+(cd "$here/../rootfs/slot" && CARGO_TARGET_DIR="$dir/cargo" cargo build --release --locked --quiet)
+cp "$dir"/cargo/aarch64-unknown-linux-musl/release/blanc-{init,slot} "$dir/"
+chmod 755 "$dir/busybox" "$dir/blanc-init" "$dir/blanc-slot"
 cat >"$dir/list" <<LIST
 dir /dev 0755 0 0
 nod /dev/console 0600 0 0 c 5 1
@@ -25,5 +26,6 @@ dir /sys 0755 0 0
 dir /tmp 0755 0 0
 file /bin/busybox $dir/busybox 0755 0 0
 file /blanc-init $dir/blanc-init 0755 0 0
+file /blanc-slot $dir/blanc-slot 0755 0 0
 LIST
 echo "$dir/list"

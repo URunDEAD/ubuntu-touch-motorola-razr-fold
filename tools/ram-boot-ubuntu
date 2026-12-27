@@ -20,7 +20,17 @@ bootimg="${BOOTIMG:-$B/run/ubuntu-ram.img}"
 fastboot getvar all > "$LOG/before-$stamp.txt" 2>&1
 grep -q 'snapshot-update-status: none' "$LOG/before-$stamp.txt" || { echo "an update is pending, stopping" >&2; exit 1; }
 slot=$(sed -n 's/.*current-slot: \([ab]\).*/\1/p' "$LOG/before-$stamp.txt")
-[ -n "$slot" ] && grep -q "slot-successful:_$slot: yes" "$LOG/before-$stamp.txt" || { echo "unexpected slot state, stopping" >&2; exit 1; }
+stop() { echo "STOPPED: $*" >&2; exit 1; }
+# Exactly one answer, or this was not written for it.
+var() { local v; v=$(tr -d '\r' <"$LOG/before-$stamp.txt" | sed -n "s/^(bootloader) $1: *//p"); if [ "$(wc -l <<<"$v")" = 1 ]; then echo "$v"; fi; }
+good=$(var "slot-successful:_$slot") left=$(var "slot-retry-count:_$slot")
+[ -n "$slot" ] && [ "$(var "slot-unbootable:_$slot")" = no ] || stop "the bootloader has put slot '$slot' out of use. If the phone started Ubuntu Touch by itself before, run start-by-itself again"
+if [ "$good" != yes ]; then
+  { [ "$good" = no ] && [[ $left =~ ^[0-7]$ ]]; } || stop "unexpected slot state: successful '$good', starts left '$left'"
+  [ "$left" != 0 ] || stop "no start without the computer is left, and a restart of the phone would be one. Choose START on the phone: \
+it comes back to the bootloader. Then run start-by-itself again"
+  echo "Slot $slot is not marked as good yet: $left starts without the computer are left. This start, from the computer, takes none."
+fi
 "$HERE/../linux/tools/pfastboot" boot "$bootimg"
 iface() { ip -o link | awk -F': ' -v m="$MAC" 'index($0,m){print $2}'; }
 # An installed system needs nothing more from here; it brings its own USB network and SSH.

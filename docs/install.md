@@ -59,6 +59,19 @@ razr-fold-ubuntu-touch/start-by-itself --undo
 
 If the phone does not start, hold volume down and the power key until the bootloader appears.
 
+**The first starts count.** After this step the bootloader allows seven starts. When the interface has run for five minutes, the start after that
+lifts the limit. So let the phone run for a while at first, and restart it once. This shows the state, in the phone's Terminal app:
+
+```bash
+sudo /usr/libexec/blanc/blanc-boot slot
+```
+
+Phones that start by themselves with a file from an older installer need this step again with the new one.
+
+If the phone stops in the bootloader because no start was left, run `start-by-itself` again. [More about this](slots.md).
+
+The step refuses phones that run slot a, or whose slot a could still be started, because the limit could not be lifted there. Use `start` on those.
+
 ## Access from the computer
 
 No login key is included. To use SSH over USB, copy your public key to the phone's Documents folder, for example as `key.pub`, and run
@@ -82,4 +95,5 @@ Needs SSH. Download `ubuntu.img.zst` of the new version and unpack it with `unzs
 razr-fold-ubuntu-touch/tools/update-ubuntu ubuntu.img
 ```
 
-Apps, files and settings stay. Restart the phone and run the `start` of the new installer.
+Apps, files and settings stay. Restart the phone and run the `start` of the new installer, or its `start-by-itself` if the phone starts without the
+computer (it needs the folder `original` of the old installer beside it).
