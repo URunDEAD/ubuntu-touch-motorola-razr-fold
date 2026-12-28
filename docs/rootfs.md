@@ -122,6 +122,8 @@ Now `/data` is a filesystem of its own, in the file `android-data/blanc-data.img
   complete, and only then the old files go. After a power cut the copy starts anew or the removal goes on.
 - If there is not enough space, Android sees its old data and writes to memory. The next start tries again. An image that cannot be repaired
   stays where it is, and Android starts with empty data in memory.
+- Init also orders the kernel through `/proc/sysrq-trigger` to kill all processes of the phone, and later to make every filesystem read-only, when unmounting
+  takes too long. `kernel.sysrq = 0` does not stop that. The container has an ordinary file in memory there.
 - After init has ended, `sudo systemctl restart lxc-android-config` mounts the filesystem again.
 - The container has a `/cache` of its own in memory. Ubuntu Touch's `/cache` stays a folder on `userdata`, where `blanc-init` finds the order to reset the phone.
 - Going back to an older system image starts Android with empty data. Back on the new one, the image counts, and what the older one wrote is removed.

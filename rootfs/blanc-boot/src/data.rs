@@ -23,6 +23,8 @@ const UNFINISHED: &str = "blanc-data.img.new";
 /// Ubuntu Touch's own /cache. An order to reset the phone lies in there and must be found without the image.
 const CACHE: &str = "cache";
 const RUN: &str = "/run/blanc/data";
+/// Lies over /proc/sysrq-trigger in the container, see rootfs/build-rootfs.
+const NO_ORDERS: &str = "/run/blanc/sysrq-trigger";
 const MIB: u64 = 1 << 20;
 const USUAL: u64 = 2048 * MIB;
 /// What stays free for the rest of the system.
@@ -204,6 +206,8 @@ fn in_memory() -> io::Result<()> {
 
 /// Before the container starts, each time. Without a filesystem of its own under /data this fails, and the container does not start.
 pub fn setup() -> io::Result<()> {
+    fs::create_dir_all(RUN)?;
+    File::create(NO_ORDERS)?;
     // From memory, /userdata is a tmpfs.
     if statfs(FOLDER)?.f_type as u32 == libc::TMPFS_MAGIC as u32 {
         return Ok(());
@@ -232,7 +236,6 @@ pub fn setup() -> io::Result<()> {
     }
     // The bind and /userdata share their mounts: without this, the image would appear on the folder that holds it, and hide it.
     mount("", AT, "", libc::MS_PRIVATE, "")?;
-    fs::create_dir_all(RUN)?;
     if let Err(e) = from_image() {
         log(&format!("Android's data stays in memory this time: {e}"));
         in_memory()?;

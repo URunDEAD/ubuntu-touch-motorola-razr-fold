@@ -80,6 +80,7 @@ done
 # Contents
 grep -qx 'kernel.dmesg_restrict = 1' "$m/usr/lib/sysctl.d/99-blanc.conf"; ok $? "only root reads the kernel log, which holds every touch"
 grep -q '^lxc.mount.entry = tmpfs cache tmpfs ' "$m/var/lib/lxc/android/config"; ok $? "Android has a /cache of its own"
+[ "$(grep -n '^lxc.mount.entry' "$m/var/lib/lxc/android/config" | grep -A9 'proc proc proc' | grep -c '/run/blanc/sysrq-trigger proc/sysrq-trigger none bind')" = 1 ]; ok $? "Android's init cannot give orders to the kernel's sysrq"
 for t in mke2fs e2fsck losetup; do [ -x "$m/usr/sbin/$t" ]; ok $? "$t is there, for Android's data"; done
 [ "$(raw "stat /var/lib/lxc/android/android-rootfs.img" | grep -o 'Size: [0-9]*' | head -1)" = "Size: 437870592" ]; ok $? "Halium system image has the expected size"
 raw "ea_list /usr/bin/ping" | grep -q security.capability; ok $? "ping kept its file capability"
