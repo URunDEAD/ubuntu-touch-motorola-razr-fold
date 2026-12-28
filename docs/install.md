@@ -57,7 +57,8 @@ Keep that folder. This puts the original back:
 razr-fold-ubuntu-touch/start-by-itself --undo
 ```
 
-If the phone does not start, hold volume down and the power key, at least nine seconds without a break, until the bootloader appears.
+If the phone does not start or hangs, hold volume down and the power key together. Count slowly to nine, or until the screen goes dark. Then let go
+of the power key only, and keep volume down until the bootloader appears. Do not hold the power key longer than 15 seconds: the clock would lose its time.
 
 **The first starts count.** After this step the bootloader allows seven starts. When the interface has run for five minutes, the start after that
 lifts the limit. So let the phone run for a while at first, and restart it once. This shows the state, in the phone's Terminal app:
@@ -68,7 +69,8 @@ sudo /usr/libexec/blanc/blanc-boot slot
 
 Phones that start by themselves with a file from an older installer need this step again with the new one.
 
-If the phone stops in the bootloader because no start was left, run `start-by-itself` again. [More about this](slots.md).
+If the phone stops in the bootloader because no start was left, run `start-by-itself` again. That this gives new starts was read in the
+bootloader's code. Nobody has tried it. [More about this](slots.md).
 
 The step refuses phones that run slot a, or whose slot a could still be started, because the limit could not be lifted there. Use `start` on those.
 

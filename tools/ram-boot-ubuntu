@@ -24,11 +24,11 @@ stop() { echo "STOPPED: $*" >&2; exit 1; }
 # Exactly one answer, or this was not written for it.
 var() { local v; v=$(tr -d '\r' <"$LOG/before-$stamp.txt" | sed -n "s/^(bootloader) $1: *//p"); if [ "$(wc -l <<<"$v")" = 1 ]; then echo "$v"; fi; }
 good=$(var "slot-successful:_$slot") left=$(var "slot-retry-count:_$slot")
-[ -n "$slot" ] && [ "$(var "slot-unbootable:_$slot")" = no ] || stop "the bootloader has put slot '$slot' out of use. If the phone started Ubuntu Touch by itself before, run start-by-itself again"
+[ -n "$slot" ] && [ "$(var "slot-unbootable:_$slot")" = no ] || stop "the bootloader has put slot '$slot' out of use. If the phone started Ubuntu Touch by itself before, run start-by-itself again. That this helps was read in the bootloader's code, not tried"
 if [ "$good" != yes ]; then
   { [ "$good" = no ] && [[ $left =~ ^[0-7]$ ]]; } || stop "unexpected slot state: successful '$good', starts left '$left'"
   [ "$left" != 0 ] || stop "no start without the computer is left, and a restart of the phone would be one. Choose START on the phone: \
-it comes back to the bootloader. Then run start-by-itself again"
+it comes back to the bootloader. Then run start-by-itself again. That it gives new starts then was read in the bootloader's code, not tried"
   echo "Slot $slot is not marked as good yet: $left starts without the computer are left. This start, from the computer, takes none."
 fi
 "$HERE/../linux/tools/pfastboot" boot "$bootimg"

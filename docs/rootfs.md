@@ -128,8 +128,12 @@ Now `/data` is a filesystem of its own, in the file `android-data/blanc-data.img
 - The container has a `/cache` of its own in memory. Ubuntu Touch's `/cache` stays a folder on `userdata`, where `blanc-init` finds the order to reset the phone.
 - Going back to an older system image starts Android with empty data. Back on the new one, the image counts, and what the older one wrote is removed.
 - Tested with `tools/test-in-vm`: move, full disk, damaged image, reset, the order itself, and power cuts. A cut there loses what the system had in memory, but not
-  what the disk had only in its own cache. Halium's real init ended in an emulated machine with `/data` in such a file, and the rest stayed writable. On the phone the move of
-  373 MB took a few seconds, fingerprint and camera kept working, and "Reset phone" worked.
+  what the disk had only in its own cache.
+- Tried on the phone: the move of 373 MB took a few seconds, fingerprint and camera kept working. A reset ordered with `system-image-cli --factory-reset` worked;
+  the button in Settings gives the same order and was not tried.
+- Open: Android's init has ended only in an emulated machine, with `/data` in such a file, and the rest stayed writable there. On the phone nobody has tried it.
+  Whether `userdata` is unmounted cleanly before a restart could not be shown, because the kernel's messages from the first seconds are overwritten by the time one can log in.
+  Both filesystems were without faults after every restart.
 
 **Updating an installed system.** `tools/update-ubuntu <ubuntu.img>` replaces the system image over USB and keeps `/home`, settings and Android's
 data. It checks the copy on the phone before using it, and keeps the previous image as `ubuntu.img.old`.
@@ -205,7 +209,9 @@ To allow a partition, list its name in `/usr/share/blanc/write-allow` in the ove
   off, so it has to be switched on, given one black frame, and switched off.
 - **Clock.** The clock chip cannot be set; Android keeps an offset in `ats_2` on `persist`. Once the chip began at 0 again, after a restart forced with the
   keys, and the offset gave a time nine months ago. `blanc-boot clock` then goes on from the last time the system has seen. The clock is slow by the time in between until
-  the phone is online. Without any kept offset, after a reset, the clock shows a wrong date until then. The vendor's `time_daemon` sets the system clock to
+  the phone is online. Tried on the phone with a wrong
+  kept offset, not with a chip that had lost its count: 52 seconds slow. Open: after a reset there is no kept offset, and if Android's does not fit either, the clock
+  shows a wrong date (15 October 2026 on the test phone) until the phone is online. The vendor's `time_daemon` sets the system clock to
   the image's build date at start, so it runs without `CAP_SYS_TIME`.
 - **Brightness.** repowerd takes the first backlight it finds, which is the cover display's. Its unit sees only the inner one.
 - **Order.** The location service looks for the GPS driver only once, so it starts after it.
@@ -227,7 +233,8 @@ To allow a partition, list its name in `/usr/share/blanc/write-allow` in the ove
 - **Trying a small change.** `tools/try-files` puts single changed files over the system of the running phone until its next restart, and restarts
   the services that use them. Several tried changes then go into one full update with `tools/update-ubuntu`.
 - **Logs.** `tools/phone-logs` collects what the phone wrote about fingerprint, monitor and pen. The vendor's touch driver writes the place of every touch into
-  the kernel log, also while the passcode is typed. Only root may read that log, and `phone-logs` leaves those lines out. Take them out of any other copy too.
+  the kernel log, also while the passcode is typed. Only root may read that log, and `phone-logs` leaves those lines out. Take them out of any other copy too: `touch_health`, `Finger[`,
+  `pen_action`, `ABS_MT_`.
 - **Pen mode.** The touch driver looks for a pen only in this mode, and drops it when a display sleeps. That also happens on folding, while the
   screen stays on, so `blanc-input` switches it on again after the hinge moves as well. Stopping `blanc-pen.service` leaves the mode.
 - **Pen pressure.** Mir asks for it through a function that only Ubuntu's old libinput had (`libinput_event_touch_get_pressure`), and else

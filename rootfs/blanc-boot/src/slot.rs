@@ -74,7 +74,7 @@ fn describe(now: &State, noted: bool, start: Start) -> String {
     text + match (start, now.left) {
         (Start::OldFile, _) => "The start file in the partition is from an older version, which cannot lead to the mark. Its starts count.\nRun start-by-itself of the new installer.",
         (Start::Computer, _) => "This start came from the computer. It does not count, and it does not lead to the mark.",
-        (Start::Boot, 0..NEEDED) => "That is too few for the mark. When none is left, the phone stops in the bootloader.\nRun start-by-itself again there, it gives seven new ones.",
+        (Start::Boot, 0..NEEDED) => "That is too few for the mark. When none is left, the phone stops in the bootloader.\nRun start-by-itself again there. It should give seven new ones: read in the bootloader's code, not tried.",
         (Start::Boot, _) if noted => "This system has started well. The next start marks the slot.",
         (Start::Boot, _) => "The mark comes at the start after one in which the interface ran for five minutes.",
     }
@@ -161,7 +161,7 @@ pub fn healthy() -> io::Result<()> {
         return Ok(());
     }
     if now.left < NEEDED {
-        log(&format!("slot b: {} starts are left, too few for the mark. When none is left, run start-by-itself again from the computer", now.left));
+        log(&format!("slot b: {} starts are left, too few for the mark. When none is left, run start-by-itself again from the computer (read in the bootloader's code, not tried)", now.left));
         return Ok(());
     }
     let mut watch = Watch::default();
@@ -203,7 +203,7 @@ mod tests {
         assert!(say(2, false, true, Start::Boot).contains("next start marks") && say(2, false, false, Start::Boot).contains("five minutes"));
         for left in [0, 1] {
             let text = say(left, false, true, Start::Boot);
-            assert!(text.contains(&format!("left: {left}.")) && text.contains("too few") && !text.contains("next start marks"), "{text}");
+            assert!(text.contains(&format!("left: {left}.")) && text.contains("too few") && text.contains("not tried") && !text.contains("next start marks"), "{text}");
         }
         assert!(say(5, false, true, Start::Computer).contains("does not count"));
         assert!(say(5, false, false, Start::OldFile).contains("Its starts count"));

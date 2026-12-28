@@ -42,8 +42,8 @@ This was read in the code of the phone's own bootloader (`MBM-3.0-blanc_g`, 2608
 On the phone: `sudo /usr/libexec/blanc/blanc-boot slot`. What the marking said: `sudo cat /userdata/.blanc-slot/result.txt`. In the bootloader:
 `fastboot getvar all` shows `slot-successful:_b`, `slot-retry-count:_b` and `slot-unbootable:_b`.
 
-**If the phone stays in the bootloader** because no attempt was left, run `start-by-itself` again. It gives seven new ones. (From the
-bootloader's code, not tried.)
+**If the phone stays in the bootloader** because no attempt was left, run `start-by-itself` again. It should give seven new ones. That
+was read in the bootloader's code, not tried.
 
 **If it says that a copy of the table could not be written**, one copy is still whole. By its code the bootloader uses that one and writes the other
 new from it. `sudo /usr/libexec/blanc/blanc-slot check` shows which copy is broken. `blanc-slot undo` puts a saved table back, but refuses while a

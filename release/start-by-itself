@@ -28,7 +28,7 @@ fi
 left=7
 if [ "$(value "slot-successful:_$slot")" != yes ] && [ "$(value "slot-unbootable:_$slot")" != yes ]; then left=$(value "slot-retry-count:_$slot"); fi
 [[ "$left" = [0-7] ]] || die "the bootloader does not say how many starts are left"
-[ "$left" != 0 ] || die "no start is left. Choose START on the phone: it comes back to the bootloader. Then run this again"
+[ "$left" != 0 ] || die "no start is left. Choose START on the phone: it comes back to the bootloader. Then run this again. That it gives new starts then was read in the bootloader's code, not tried"
 original="$here/original/boot_$slot.img"
 [ -f "$original" ] && (cd "$here/original" && sha256sum --quiet -c "boot_$slot.sha256") ||
   die "the copy of the phone's original start file is missing or damaged ($original)"
@@ -38,7 +38,7 @@ if [ "${1:-}" = --undo ]; then
 else
   file="$here/boot/boot.img"; echo "The phone will start Ubuntu Touch by itself. Keep the folder $here/original, it is the way back."
   if [ "$left" -ge 3 ]; then echo "The bootloader now allows $left starts. After one in which the interface ran for five minutes, the next start lifts that limit."
-  else echo "The bootloader allows only $left more starts, too few to lift that limit. When the phone stops in the bootloader, run this again: it then gives seven."; fi
+  else echo "The bootloader allows only $left more starts, too few to lift that limit. When the phone stops in the bootloader, run this again: it should then give seven (read in the bootloader's code, not tried)."; fi
   echo "To see the state, on the phone: sudo /usr/libexec/blanc/blanc-boot slot"
 fi
 read -r -p "Type WRITE to go on: " answer
