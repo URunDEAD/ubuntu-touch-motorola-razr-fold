@@ -57,7 +57,7 @@ Keep that folder. This puts the original back:
 razr-fold-ubuntu-touch/start-by-itself --undo
 ```
 
-If the phone does not start, hold volume down and the power key until the bootloader appears.
+If the phone does not start, hold volume down and the power key, at least nine seconds without a break, until the bootloader appears.
 
 **The first starts count.** After this step the bootloader allows seven starts. When the interface has run for five minutes, the start after that
 lifts the limit. So let the phone run for a while at first, and restart it once. This shows the state, in the phone's Terminal app:
@@ -96,4 +96,4 @@ razr-fold-ubuntu-touch/tools/update-ubuntu ubuntu.img
 ```
 
 Apps, files and settings stay. Restart the phone and run the `start` of the new installer, or its `start-by-itself` if the phone starts without the
-computer (it needs the folder `original` of the old installer beside it). The first start after an update from an older version can take a minute longer, because Android's data moves into a file of its own.
+computer (it needs the folder `original` of the old installer beside it). The first start after an update from an older version takes a little longer, because Android's data moves into a file of its own.

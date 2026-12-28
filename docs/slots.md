@@ -26,7 +26,7 @@ This was read in the code of the phone's own bootloader (`MBM-3.0-blanc_g`, 2608
 
 - Not in a start from the computer: only the file for the partition has `blanc.from=boot` on its command line, and one attempt must have been
   taken since the note. Not twice: a marked slot is left alone. Not on slot a: the program knows only `boot_b`.
-- If anything is not as expected, nothing is written, the log says why, and the start goes on. Each good start gives one more try.
+- If anything is not as expected, nothing is written, the reason is kept, and the start goes on. Each good start gives one more try.
 - Another start file written since the note has to prove itself first: its checksum differs, and the note goes.
 - Of seven attempts at least three are needed: one for the good start, one for the next, and one that must still be left when the bit is set. With
   fewer the mark comes too late, and the phone stops in the bootloader as described below.
@@ -39,15 +39,16 @@ This was read in the code of the phone's own bootloader (`MBM-3.0-blanc_g`, 2608
 
 ## Looking at it
 
-On the phone: `sudo /usr/libexec/blanc/blanc-boot slot`. The log of a marking: `journalctl -b -k | grep slot:`. In the bootloader:
+On the phone: `sudo /usr/libexec/blanc/blanc-boot slot`. What the marking said: `sudo cat /userdata/.blanc-slot/result.txt`. In the bootloader:
 `fastboot getvar all` shows `slot-successful:_b`, `slot-retry-count:_b` and `slot-unbootable:_b`.
 
 **If the phone stays in the bootloader** because no attempt was left, run `start-by-itself` again. It gives seven new ones. (From the
 bootloader's code, not tried.)
 
-**If the log says that a copy of the table could not be written**, one copy is still whole. By its code the bootloader uses that one and writes the other
+**If it says that a copy of the table could not be written**, one copy is still whole. By its code the bootloader uses that one and writes the other
 new from it. `sudo /usr/libexec/blanc/blanc-slot check` shows which copy is broken. `blanc-slot undo` puts a saved table back, but refuses while a
 partition of that disk is mounted, so it works in the diagnostic shell and not in the running system.
 
-`tools/test-in-vm` runs all of this with made-up disks, `rootfs/slot/tests/independent` tests the program alone. On a phone, `blanc-slot` has set the mark
-once, started by hand. The automatic way has not run on a phone yet.
+`tools/test-in-vm` runs all of this with made-up disks, `rootfs/slot/tests/independent` tests the program alone. On the
+phone (28 December 2026) writing `boot_b` gave seven attempts, a normal start took one, a start from the computer none. The second normal start set the mark,
+and the third took nothing more.

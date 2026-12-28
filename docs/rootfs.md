@@ -84,7 +84,7 @@ The Release workflow publishes such a build. It is started by hand, with the che
 
 ## How the image reaches the phone
 
-`tools/make-boot` builds a file for the `boot` partition, for a start without a computer. It has **not** been written to a phone.
+`tools/make-boot` builds a file for the `boot` partition, for a start without a computer.
 
 **Route A, memory only (works: `tools/ram-boot-ubuntu`).** The initramfs opens the USB network, receives `ubuntu.img` into a tmpfs (about 3.3 GiB of real data,
 the file is sparse), and uses a second tmpfs as `/userdata`. Nothing on flash is written, and a power cycle returns to Android.
@@ -128,8 +128,8 @@ Now `/data` is a filesystem of its own, in the file `android-data/blanc-data.img
 - The container has a `/cache` of its own in memory. Ubuntu Touch's `/cache` stays a folder on `userdata`, where `blanc-init` finds the order to reset the phone.
 - Going back to an older system image starts Android with empty data. Back on the new one, the image counts, and what the older one wrote is removed.
 - Tested with `tools/test-in-vm`: move, full disk, damaged image, reset, the order itself, and power cuts. A cut there loses what the system had in memory, but not
-  what the disk had only in its own cache. Halium's real init ended in an emulated machine with `/data` in such a file, and the rest stayed writable. Nothing of this
-  has run on a phone yet.
+  what the disk had only in its own cache. Halium's real init ended in an emulated machine with `/data` in such a file, and the rest stayed writable. On the phone the move of
+  373 MB took a few seconds, fingerprint and camera kept working, and "Reset phone" worked.
 
 **Updating an installed system.** `tools/update-ubuntu <ubuntu.img>` replaces the system image over USB and keeps `/home`, settings and Android's
 data. It checks the copy on the phone before using it, and keeps the previous image as `ubuntu.img.old`.
@@ -205,7 +205,7 @@ To allow a partition, list its name in `/usr/share/blanc/write-allow` in the ove
   off, so it has to be switched on, given one black frame, and switched off.
 - **Clock.** The clock chip cannot be set; Android keeps an offset in `ats_2` on `persist`. Once the chip began at 0 again, after a restart forced with the
   keys, and the offset gave a time nine months ago. `blanc-boot clock` then goes on from the last time the system has seen. The clock is slow by the time in between until
-  the phone is online. The vendor's `time_daemon` sets the system clock to
+  the phone is online. Without any kept offset, after a reset, the clock shows a wrong date until then. The vendor's `time_daemon` sets the system clock to
   the image's build date at start, so it runs without `CAP_SYS_TIME`.
 - **Brightness.** repowerd takes the first backlight it finds, which is the cover display's. Its unit sees only the inner one.
 - **Order.** The location service looks for the GPS driver only once, so it starts after it.
