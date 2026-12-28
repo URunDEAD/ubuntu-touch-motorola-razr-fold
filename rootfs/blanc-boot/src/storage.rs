@@ -76,6 +76,12 @@ fn dev_of(path: &str) -> io::Result<String> {
     Ok(format!("{}:{}", libc::major(d), libc::minor(d)))
 }
 
+/// Is this mounted from the partition `userdata` itself, and not from memory?
+pub fn on_flash(path: &str) -> io::Result<bool> {
+    let dev = dev_of(path)?;
+    Ok(disks()?.iter().any(|d| d.partname == "userdata" && d.dev == dev))
+}
+
 fn guard(disks: &[Disk]) -> io::Result<()> {
     let userdata = dev_of("/userdata")?;
     let allow = fs::read_to_string(ALLOW).unwrap_or_default();
@@ -90,12 +96,12 @@ fn guard(disks: &[Disk]) -> io::Result<()> {
     if failed.is_empty() { Ok(()) } else { Err(lp::bad(format!("write guard incomplete: {}", failed.join(", ")))) }
 }
 
-fn mounted(path: &str) -> bool {
+pub fn mounted(path: &str) -> bool {
     fs::read_to_string("/proc/self/mountinfo")
         .is_ok_and(|m| m.lines().any(|l| l.split(' ').nth(4) == Some(path)))
 }
 
-fn mount(src: &str, at: &str, kind: &str, flags: libc::c_ulong, opts: &str) -> io::Result<()> {
+pub fn mount(src: &str, at: &str, kind: &str, flags: libc::c_ulong, opts: &str) -> io::Result<()> {
     let c = |s: &str| CString::new(s).map_err(io::Error::other);
     let (s, a, k, o) = (c(src)?, c(at)?, c(kind)?, c(opts)?);
     os(unsafe { libc::mount(s.as_ptr(), a.as_ptr(), k.as_ptr(), flags, o.as_ptr().cast()) })

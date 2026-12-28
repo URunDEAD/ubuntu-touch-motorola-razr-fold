@@ -18,6 +18,9 @@ Everything above the kernel. The system can run from memory (route A) or install
 | `shared-secret` | [Rust program](../rootfs/shared-secret): makes the key that the fingerprint reader needs, once per start |
 | `display-rate` | [Rust program](../rootfs/display-rate): sets the inner display to 120 Hz before the compositor starts |
 | `input` | [Rust program](../rootfs/input): passes the pens of both displays on as touch, and a double tap as the wake-up key |
+| `gestures` | [Rust program](../rootfs/gestures): two chops switch the torch, and the phone is silent while it lies on its face. Both can be switched on in the settings |
+| `slot` | [Rust program](../rootfs/slot): marks slot b as successfully started, see [slots.md](slots.md) |
+| `reverse-charge` | [Rust program](../rootfs/reverse-charge): charges other devices on the back of the phone while the switch on the battery page is on |
 | `connectivity-native` | [Rust library](../rootfs/connectivity-native): stand-in the modem's network daemon is linked against |
 | Patched packages | [`rootfs/patches`](../rootfs/patches/README.md): camera, sound and frame rate fixes, passed in as `LOCAL_DEBS` |
 | Vendor, odm, module partitions | The phone's own stock partitions, mounted read-only. Not in the image and not in this repository |
@@ -50,10 +53,12 @@ The image starts only as much as `STAGE` allows. A held stage can be released ov
 ## Access over USB
 
 - The phone is `10.15.19.82`, SSH port `8022`, user `phablet`. The computer gets an address by DHCP.
-- `ssh -p 8022 phablet@10.15.19.82`. Only the key given at build time works; its comment is removed from the image.
+- `ssh -p 8022 phablet@10.15.19.82`. It takes the key given at build time (its comment is removed) and the keys in
+  `~/.ssh/authorized_keys`. Images built with `SSH_PUBKEY=none`, such as the released ones, have no key of their own.
 - No password is set or published. Ubuntu Touch ships `phablet` with an *empty* password and a rescue SSH service that accepts it.
   Both SSH services here refuse passwords. The empty password still works for `sudo` and on the phone itself until the setup wizard sets one.
-- A USB serial port (`/dev/ttyACM*` on the computer) prints the journal. It takes no input. Treat captured logs as private.
+- A USB serial port (`/dev/ttyACM*` on the computer) prints the journal. It takes no input. Treat captured logs as private. Images without a login key keep it off
+  until `/userdata/.blanc-serial-log` exists.
 - **ADB** is off. `sudo touch /userdata/.blanc-adb` and a restart add Ubuntu Touch's own `adbd` to the port (tested: copying, access control, crashes of `adbd`, starts).
   usb-moded's `adbd-prepare.service` is off: it mounts the function named `adb`, which belongs to the Android container's own gadget.
 - **File transfer (MTP)** runs next to the network. Ubuntu Touch's `mtp-server` needs a kernel function that this kernel lacks, so
@@ -71,9 +76,15 @@ The image starts only as much as `STAGE` allows. A held stage can be released ov
   reaches the computer. Tested with a simulated network behind the phone (300 MB at 46 MB/s), not yet with Wi-Fi or a SIM.
 - Settings' USB options need `usb-moded` and do not work.
 
+## Releases
+
+`initramfs/build-initramfs` and `linux/tools/build-kernel` make the kernel, `rootfs/build-rootfs` with `SSH_PUBKEY=none MAKE_USERDATA=1` the image, and
+`tools/make-release` the files people download, with the installer from [`release/`](../release). The Image workflow does all of it.
+The Release workflow publishes such a build. It is started by hand, with the checksum of the file that ran on a phone.
+
 ## How the image reaches the phone
 
-`tools/make-boot` builds a file for the `boot` partition, for a start without a computer. It has **not** been written to a phone.
+`tools/make-boot` builds a file for the `boot` partition, for a start without a computer.
 
 **Route A, memory only (works: `tools/ram-boot-ubuntu`).** The initramfs opens the USB network, receives `ubuntu.img` into a tmpfs (about 3.3 GiB of real data,
 the file is sparse), and uses a second tmpfs as `/userdata`. Nothing on flash is written, and a power cycle returns to Android.
@@ -91,7 +102,7 @@ data are kept on `userdata`.
   `DISK=1 tools/ram-boot-ubuntu <build dir> ui <log dir>` starts it. `boot` stays stock, so a restart without the computer tries to
   start Android, which cannot use the partition and is expected to offer a factory reset. That reset erases Ubuntu Touch and is expected
   to be the whole way back to Android; neither has been tried.
-  After the first start, `resize2fs` on the mounted partition made the whole 440 GiB available.
+  At the first start, `blanc-grow.service` makes the whole partition available.
 - Failed starts go to the bootloader, not to a plain restart, because Android is no longer there to come back to. `EXTRA_CMDLINE=blanc.failsafe`
   also restarts an installed system into the bootloader after 20 minutes unless `/run/blanc-keep` exists. A kernel panic still restarts normally.
 - **Restarts while `boot` is stock:** right before a restart, `/usr/lib/systemd/system-shutdown/blanc` looks at the running slot's `boot`. If it does not
@@ -100,7 +111,29 @@ data are kept on `userdata`.
 - **"Reset phone" in Settings:** Ubuntu Touch writes `format data` into `/cache/recovery/ubuntu_command` and would restart into its own recovery, which this
   port does not have. `blanc_system_image.py` makes that an ordinary restart, and `blanc-init` erases `user-data`, `system-data`, `android-data` and the
   switch files before it mounts anything. The root image stays. An interrupted reset is finished at the next start.
-- *Step 2, also `boot`:* the phone starts Ubuntu Touch by itself. The way back then also needs the stock `boot` image.
+- *Step 2, also `boot`:* the phone starts Ubuntu Touch by itself. The way back then also needs the stock `boot` image. Writing `boot` limits the phone
+  to seven starts until the system has marked the slot, see [slots.md](slots.md).
+
+**Android's data.** When Android's init ends in an orderly way and cannot unmount `/data`, it orders the kernel to shut that filesystem down
+(`EXT4_IOC_SHUTDOWN`). `/data` was a folder of `userdata`, so `/home` and the system image would have gone down with it: input/output errors until a restart.
+Now `/data` is a filesystem of its own, in the file `android-data/blanc-data.img` on `userdata` (2 GiB, or twice the content, all of it reserved).
+
+- `blanc-boot data` runs before Android's partitions are mounted. At the first start it copies the old files into a new image. The image gets its name when it is
+  complete, and only then the old files go. After a power cut the copy starts anew or the removal goes on.
+- If there is not enough space, Android sees its old data and writes to memory. The next start tries again. An image that cannot be repaired
+  stays where it is, and Android starts with empty data in memory.
+- Init also orders the kernel through `/proc/sysrq-trigger` to kill all processes of the phone, and later to make every filesystem read-only, when unmounting
+  takes too long. `kernel.sysrq = 0` does not stop that. The container has an ordinary file in memory there.
+- After init has ended, restart the phone. The container alone cannot be started again: its init gave up at once on the phone, probably because of the properties the first one had left.
+- The container has a `/cache` of its own in memory. Ubuntu Touch's `/cache` stays a folder on `userdata`, where `blanc-init` finds the order to reset the phone.
+- Going back to an older system image starts Android with empty data. Back on the new one, the image counts, and what the older one wrote is removed.
+- Tested with `tools/test-in-vm`: move, full disk, damaged image, reset, the order itself, and power cuts. A cut there loses what the system had in memory, but not
+  what the disk had only in its own cache.
+- Tried on the phone: the move of 373 MB took a few seconds, fingerprint and camera kept working. A reset ordered with `system-image-cli --factory-reset` worked;
+  the button in Settings gives the same order and was not tried.
+- Open: Android's init has ended only in an emulated machine, with `/data` in such a file, and the rest stayed writable there. On the phone nobody has tried it.
+  Whether `userdata` is unmounted cleanly before a restart could not be shown, because the kernel's messages from the first seconds are overwritten by the time one can log in.
+  Both filesystems were without faults after every restart.
 
 **Updating an installed system.** `tools/update-ubuntu <ubuntu.img>` replaces the system image over USB and keeps `/home`, settings and Android's
 data. It checks the copy on the phone before using it, and keeps the previous image as `ubuntu.img.old`.
@@ -147,6 +180,7 @@ It does **not** stop kernel code that submits its own writes, for example throug
 | `init.mmi.wls.sh` | Asks the wireless charging chip to update its firmware after every boot | Replaced by an empty script |
 | Android `init`, reboot to recovery or bootloader | Writes a command to `misc`. `init.mmi.rc` does this if modem detection fails | Write-protected |
 | Boot control HAL | Can change slot flags in the partition table | Nothing calls it. The table of the disk that holds userdata stays writable in route B |
+| `blanc-slot` | Sets one flag of `boot_b` in the partition table | Meant so, once after `boot` was written, before anything is mounted: [slots.md](slots.md) |
 | Secure storage (`qseecomd`, KeyMint, fingerprint) | Uses the UFS RPMB area through a separate interface | **Not blocked.** Android does the same at each boot |
 | `factory-wipe.service` | Runs only if `/userdata/.factory_wipe` exists. It removes the marker and powers off; the initramfs or recovery would do the wipe | Do not create the marker |
 | `userdata-SWAP.img.swap`, `zram-touch`, `fstrim.timer` | Swap file only if `/userdata/SWAP.img` exists; zram is memory; trim affects mounted, writable filesystems only | Nothing to do |
@@ -154,7 +188,7 @@ It does **not** stop kernel code that submits its own writes, for example throug
 If the guard cannot protect every partition, it fails, and neither the Android mounts nor the container start. SSH still works.
 To allow a partition, list its name in `/usr/share/blanc/write-allow` in the overlay. Do not do this without a backup of that partition.
 
-**Slot flags:** the bootloader counts failed starts of a slot that is not marked successful and may then switch slots, which
+**Slot flags:** the bootloader counts the starts of a slot that is not marked successful ([slots.md](slots.md)) and may then switch slots, which
 [safety.md](https://github.com/URunDEAD/linux-motorola-razr-fold/blob/main/docs/safety.md) forbids. Check `slot-successful` and `slot-retry-count` with `getvar all` before and after each test.
 
 ## Display, sensors, Bluetooth, sound
@@ -173,7 +207,11 @@ To allow a partition, list its name in `/usr/share/blanc/write-allow` in the ove
   on the thread that reads the modem's answers, which looks like a dead modem. Look for `Waited one second for` in `logcat`.
 - **The cover display blocks sleep.** The bootloader leaves it on, and the display driver then refuses every suspend. The composer believes it is
   off, so it has to be switched on, given one black frame, and switched off.
-- **Clock.** The clock chip cannot be set; Android keeps an offset in `ats_2` on `persist`. The vendor's `time_daemon` sets the system clock to
+- **Clock.** The clock chip cannot be set; Android keeps an offset in `ats_2` on `persist`. Once the chip began at 0 again, after a restart forced with the
+  keys, and the offset gave a time nine months ago. `blanc-boot clock` then goes on from the last time the system has seen. The clock is slow by the time in between until
+  the phone is online. Tried on the phone with a wrong
+  kept offset, not with a chip that had lost its count: 52 seconds slow. Open: after a reset there is no kept offset, and if Android's does not fit either, the clock
+  shows a wrong date (15 October 2026 on the test phone) until the phone is online. The vendor's `time_daemon` sets the system clock to
   the image's build date at start, so it runs without `CAP_SYS_TIME`.
 - **Brightness.** repowerd takes the first backlight it finds, which is the cover display's. Its unit sees only the inner one.
 - **Order.** The location service looks for the GPS driver only once, so it starts after it.
@@ -192,7 +230,11 @@ To allow a partition, list its name in `/usr/share/blanc/write-allow` in the ove
   last picture is shown again a few times after the kernel reports a change. One monitor at a time. Tests on the computer: `rootfs/panel-switch/tests/run`, and
   `rootfs/patches/tests/run`, which plugs, pulls, folds and blanks all at once under two sanitizers. That test also found a fault without
   any monitor: opening and closing the phone quickly could leave the display dark. Fixed in the patch.
-- **Logs.** `tools/phone-logs` collects what the phone wrote about fingerprint, monitor and pen.
+- **Trying a small change.** `tools/try-files` puts single changed files over the system of the running phone until its next restart, and restarts
+  the services that use them. Several tried changes then go into one full update with `tools/update-ubuntu`.
+- **Logs.** `tools/phone-logs` collects what the phone wrote about fingerprint, monitor and pen. The vendor's touch driver writes the place of every touch into
+  the kernel log, also while the passcode is typed. Only root may read that log, and `phone-logs` leaves those lines out. Take them out of any other copy too: `touch_health`, `Finger[`,
+  `pen_action`, `ABS_MT_`.
 - **Pen mode.** The touch driver looks for a pen only in this mode, and drops it when a display sleeps. That also happens on folding, while the
   screen stays on, so `blanc-input` switches it on again after the hinge moves as well. Stopping `blanc-pen.service` leaves the mode.
 - **Pen pressure.** Mir asks for it through a function that only Ubuntu's old libinput had (`libinput_event_touch_get_pressure`), and else
@@ -219,7 +261,7 @@ To allow a partition, list its name in `/usr/share/blanc/write-allow` in the ove
 | SELinux | domain `odm_tsc`; types `thp_device`, `vendor_touch_data_file`. No checks in its code were found, so it should run with SELinux off | domains `hal_mottouch_default`, `hal_motstylus_default`; needs only the service manager |
 
 All of this is in the vendor partition and its `.rc` files are left unchanged, so the container should start it. `/data` must be writable, which it is
-(it lives in `/userdata/android-data`). Confirmed: it runs, and the interface receives its touches.
+(it lives in a file in `/userdata/android-data`). Confirmed: it runs, and the interface receives its touches.
 
 ## Likely first-boot failures, in order
 
@@ -244,7 +286,7 @@ Watch USB from the computer with `sudo dmesg -w`. "Serial" is the journal on `/d
 | 13 | Screen stays black in stage `ui` | Composer or mapper not usable through libhybris | `test_hwcomposer`; `journalctl -b -u lightdm`; `/var/log/lightdm`; `getprop init.svc.vendor.qti.hardware.display.composer` |
 | 14 | Picture on the wrong or on both displays | The cover panel appears as a second display | Compare `/sys/class/drm/card0-DSI-*/{status,dpms}`; display 0 of the composer is the inner panel |
 | 15 | Picture, but no touch | `odm_tsc` or `goodix_brl_thp` not running | `lsmod \| grep goodix`; `getprop init.svc.odm_tsc`; `ls -l /dev/thp /dev/input_agent`; `sudo test_input` or `sudo od -tx1 /dev/input/eventN` for the `gdix_input_agent` device |
-| 16 | Touch works, but apps close at once | AppArmor rules or static TLS space | `dmesg \| grep DENIED`; look for "cannot allocate memory in static TLS block" |
+| 16 | Touch works, but apps close at once | AppArmor rules or static TLS space | `sudo dmesg \| grep DENIED`; look for "cannot allocate memory in static TLS block" |
 | 17 | No sound, Bluetooth, sensors or mobile network | A service gave up before its driver was ready | `systemctl status pulseaudio --user`, `bluebinder`, `sensorfwd`, `ofono` |
 
 ## Credits

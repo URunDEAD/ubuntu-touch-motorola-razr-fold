@@ -1,0 +1,15 @@
+[package]
+name = "blanc-slot"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Saves the partition tables of the Motorola Razr Fold and marks slot b as successfully started"
+
+[dependencies]
+libc = "0.2"
+
+[profile.release]
+lto = true
+opt-level = "s"
+strip = true
+overflow-checks = true

@@ -6,6 +6,8 @@
 //! takes a screenshot. Hovering and tilt have nowhere to go yet and are dropped. The touch driver itself
 //! ignores fingers and palm while the pen is near.
 //!
+//! The driver reports `BTN_TOUCH` as soon as the pen is near, so only pressure tells whether it touches the glass.
+//!
 //! The driver only looks for a pen in "pen mode", and leaves that mode whenever the display goes to
 //! sleep: with the screen, and when the phone is folded or unfolded. So it is switched on again after each.
 
@@ -21,7 +23,7 @@ use crate::evdev::*;
 const PENS: [(&str, &str); 2] = [("goodix_stylus_input", "blanc-pen"), ("goodix_stylus_input1", "blanc-pen1")];
 const PEN_MODES: [&str; 2] = ["/sys/class/touchscreen/primary/stylus_mode", "/sys/class/touchscreen/secondary/stylus_mode"];
 const HINGE: &str = "MotFlip_LID";
-/// The display server's key for a screenshot.
+/// The Print key, with which the shell takes a screenshot.
 const KEY_SYSRQ: u16 = 99;
 const SYN_DROPPED: u16 = 3;
 const BTN_TOUCH: u16 = 0x14a;
@@ -55,6 +57,8 @@ struct Tip {
 #[derive(Default)]
 struct Converter {
     now: Tip,
+    /// The pen is at least near. It touches the glass when there is pressure as well.
+    near: bool,
     sent: Tip,
     id: i32,
     /// The kernel dropped events: everything until the next report is incomplete.
@@ -73,13 +77,15 @@ impl Converter {
             (EV_SYN, SYN_REPORT, _) => {
                 if std::mem::take(&mut self.lost) {
                     self.now = query();
+                    self.near = self.now.down;
                 }
+                self.now.down = self.near && self.now.pressure > 0;
                 // While writing, a press is most likely an accident.
                 self.clicked |= std::mem::take(&mut self.pressed) && !self.now.down;
                 return self.report();
             }
             _ if self.lost => {}
-            (EV_KEY, BTN_TOUCH, v) => self.now.down = v != 0,
+            (EV_KEY, BTN_TOUCH, v) => self.near = v != 0,
             (EV_KEY, BTN_STYLUS, 1) => self.pressed = true,
             (EV_ABS, ABS_X, v) => self.now.x = v,
             (EV_ABS, ABS_Y, v) => self.now.y = v,
@@ -124,9 +130,9 @@ fn state(pen: &File) -> Tip {
     let mut keys = [0u8; KEY_BYTES];
     let read = ioctl(pen, EVIOCGKEY, &mut keys).and_then(|()| Ok((axis(pen, ABS_X)?.value, axis(pen, ABS_Y)?.value)));
     let pressure = axis(pen, ABS_PRESSURE).map_or(0, |a| a.value);
-    let down = keys[usize::from(BTN_TOUCH) / 8] >> (BTN_TOUCH % 8) & 1 == 1;
-    // An unreadable pen is a lifted pen.
-    read.map(|(x, y)| Tip { down, x, y, pressure }).unwrap_or_default()
+    let near = keys[usize::from(BTN_TOUCH) / 8] >> (BTN_TOUCH % 8) & 1 == 1;
+    // An unreadable pen is a lifted pen. `down` only means near here, the converter looks at the pressure.
+    read.map(|(x, y)| Tip { down: near, x, y, pressure }).unwrap_or_default()
 }
 
 fn touchscreen(pen: &File, name: &str) -> io::Result<File> {
@@ -255,12 +261,14 @@ mod tests {
     fn hovering_stays_silent() {
         let mut c = Converter::default();
         assert!(feed(&mut c, &[(EV_ABS, ABS_X, 5), (EV_ABS, ABS_Y, 6), REPORT, (EV_ABS, ABS_X, 9), REPORT]).is_empty());
+        // What the driver really sends for a pen that is only near.
+        assert!(feed(&mut c, &[(EV_KEY, BTN_TOUCH, 1), (EV_ABS, ABS_X, 5), REPORT, (EV_ABS, ABS_X, 9), REPORT]).is_empty());
     }
 
     #[test]
     fn a_stroke_goes_down_moves_and_lifts() {
         let mut c = Converter::default();
-        let down = feed(&mut c, &[(EV_ABS, ABS_X, 5), (EV_ABS, ABS_Y, 6), (EV_KEY, BTN_TOUCH, 1), REPORT]);
+        let down = feed(&mut c, &[(EV_ABS, ABS_X, 5), (EV_ABS, ABS_Y, 6), (EV_ABS, ABS_PRESSURE, 50), (EV_KEY, BTN_TOUCH, 1), REPORT]);
         assert!(down.contains(&(EV_ABS, ABS_MT_TRACKING_ID, 1)) && down.contains(&(EV_ABS, ABS_MT_POSITION_Y, 6)));
         let moved = feed(&mut c, &[(EV_ABS, ABS_X, 8), REPORT, REPORT]);
         assert!(moved.contains(&(EV_ABS, ABS_MT_POSITION_X, 8)));
@@ -281,22 +289,31 @@ mod tests {
     }
 
     #[test]
+    fn strokes_end_while_the_pen_stays_near() {
+        let mut c = Converter::default();
+        feed(&mut c, &[(EV_KEY, BTN_TOUCH, 1), (EV_ABS, ABS_PRESSURE, 900), REPORT]);
+        assert!(feed(&mut c, &[(EV_ABS, ABS_PRESSURE, 0), REPORT]).contains(&(EV_ABS, ABS_MT_TRACKING_ID, -1)));
+        assert!(feed(&mut c, &[(EV_ABS, ABS_X, 9), REPORT]).is_empty());
+        assert!(feed(&mut c, &[(EV_ABS, ABS_PRESSURE, 700), REPORT]).contains(&(EV_KEY, BTN_TOUCH, 1)));
+    }
+
+    #[test]
     fn the_button_counts_only_in_the_air() {
         let mut c = Converter::default();
-        assert!(feed(&mut c, &[(EV_KEY, BTN_STYLUS, 1), REPORT]).is_empty());
+        assert!(feed(&mut c, &[(EV_KEY, BTN_TOUCH, 1), (EV_KEY, BTN_STYLUS, 1), REPORT]).is_empty());
         assert!(std::mem::take(&mut c.clicked));
         feed(&mut c, &[REPORT, (EV_KEY, BTN_STYLUS, 0), REPORT]);
         assert!(!c.clicked, "one press, one click");
-        feed(&mut c, &[(EV_KEY, BTN_STYLUS, 1), (EV_KEY, BTN_TOUCH, 1), REPORT]);
+        feed(&mut c, &[(EV_KEY, BTN_STYLUS, 1), (EV_ABS, ABS_PRESSURE, 50), REPORT]);
         assert!(!c.clicked, "while writing");
-        feed(&mut c, &[(EV_KEY, BTN_TOUCH, 0), REPORT]);
+        feed(&mut c, &[(EV_ABS, ABS_PRESSURE, 0), REPORT]);
         assert!(!c.clicked, "held since writing");
     }
 
     #[test]
     fn lost_events_cannot_leave_the_pen_down() {
         let mut c = Converter::default();
-        feed(&mut c, &[(EV_KEY, BTN_TOUCH, 1), REPORT]);
+        feed(&mut c, &[(EV_KEY, BTN_TOUCH, 1), (EV_ABS, ABS_PRESSURE, 50), REPORT]);
         let out = feed(&mut c, &[(EV_SYN, SYN_DROPPED, 0), (EV_ABS, ABS_X, 3), REPORT]);
         assert!(out.contains(&(EV_ABS, ABS_MT_TRACKING_ID, -1)));
     }

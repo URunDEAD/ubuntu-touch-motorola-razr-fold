@@ -6,25 +6,31 @@ use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
-/// Does this boot image (header version 3 or 4) start Ubuntu Touch from `userdata`?
-fn ours(image: &mut (impl Read + Seek)) -> io::Result<bool> {
+/// The command line of a boot image (header version 3 or 4), if it starts Ubuntu Touch from `userdata`.
+fn ours(image: &mut (impl Read + Seek)) -> io::Result<Option<String>> {
     let mut header = [0u8; 44 + 1536];
     image.seek(SeekFrom::Start(0))?;
     image.read_exact(&mut header)?;
     let cmdline = String::from_utf8_lossy(&header[44..]);
-    let mut words = cmdline.trim_end_matches('\0').split_whitespace();
-    Ok(&header[..8] == b"ANDROID!" && header[40] >= 3 && words.any(|w| w.starts_with("blanc.disk=")))
+    let cmdline = cmdline.trim_end_matches('\0');
+    let starts_us = &header[..8] == b"ANDROID!" && header[40] >= 3 && cmdline.split_whitespace().any(|w| w.starts_with("blanc.disk="));
+    Ok(starts_us.then(|| cmdline.to_string()))
 }
 
-fn boot_is_ours() -> io::Result<bool> {
+/// The partition `boot` of the running slot.
+pub fn boot() -> io::Result<File> {
     let name = format!("PARTNAME=boot{}", storage::running_slot()?);
     for e in fs::read_dir("/sys/class/block")? {
         let e = e?;
         if fs::read_to_string(e.path().join("uevent")).is_ok_and(|t| t.lines().any(|l| l == name)) {
-            return ours(&mut File::open(Path::new("/dev").join(e.file_name()))?);
+            return File::open(Path::new("/dev").join(e.file_name()));
         }
     }
     Err(io::Error::new(io::ErrorKind::NotFound, name))
+}
+
+pub fn our_cmdline() -> io::Result<Option<String>> {
+    ours(&mut boot()?)
 }
 
 /// Runs as the last thing before a restart. A restart with a target of its own is left alone, except for the
@@ -34,9 +40,9 @@ pub fn guard() -> io::Result<()> {
     if !matches!(target.trim(), "" | "recovery") {
         return Ok(());
     }
-    match boot_is_ours() {
-        Ok(true) => return Ok(()),
-        Ok(false) => log("boot holds Android's kernel: restarting into the bootloader"),
+    match our_cmdline() {
+        Ok(Some(_)) => return Ok(()),
+        Ok(None) => log("boot holds Android's kernel: restarting into the bootloader"),
         // The bootloader is safe in both cases.
         Err(e) => log(&format!("cannot tell what boot holds ({e}): restarting into the bootloader")),
     }
@@ -68,10 +74,10 @@ mod tests {
 
     #[test]
     fn recognises_our_boot_image() {
-        assert!(ours(&mut image(4, "rdinit=/blanc-init blanc.disk=ui panic=10")).unwrap());
-        assert!(!ours(&mut image(4, "")).unwrap());
-        assert!(!ours(&mut image(4, "rdinit=/blanc-init blanc.ram=ui")).unwrap());
-        assert!(!ours(&mut Cursor::new(vec![0u8; 4096])).unwrap());
+        assert_eq!(ours(&mut image(4, "rdinit=/blanc-init blanc.disk=ui panic=10")).unwrap().as_deref(), Some("rdinit=/blanc-init blanc.disk=ui panic=10"));
+        assert!(ours(&mut image(4, "")).unwrap().is_none());
+        assert!(ours(&mut image(4, "rdinit=/blanc-init blanc.ram=ui")).unwrap().is_none());
+        assert!(ours(&mut Cursor::new(vec![0u8; 4096])).unwrap().is_none());
         assert!(ours(&mut Cursor::new(vec![0u8; 100])).is_err());
     }
 }

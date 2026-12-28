@@ -17,15 +17,20 @@
 
 | ✅ Working | 🧪 Testing | ❌ Not working |
 |---|---|---|
-| Inner and cover display | Fingerprint reader | Waydroid |
-| Folding and unfolding | Pen | HDR |
-| Touch and rotation | USB-C monitor | Pen tilt and hover |
-| 120 Hz | Wireless display | Face unlock |
-| Wi-Fi and Bluetooth | Calls, SMS and mobile data | eSIM |
-| Camera and video recording | NFC and hotspot | UWB |
-| Hardware video playback | Vibration and loudspeaker | Reverse charging |
-| GPS | Automatic brightness | Desktop mode |
-| File transfer over USB | Sleep | |
+| Inner and cover display | USB-C monitor | Waydroid |
+| Folding and unfolding | Wireless display | HDR |
+| Touch and rotation | Calls, SMS and mobile data | Pen tilt and hover |
+| 120 Hz | NFC and hotspot | Face unlock |
+| Wi-Fi and Bluetooth | Sleep | eSIM |
+| Fingerprint reader | | UWB |
+| Pen and its button | | Desktop mode |
+| Loudspeaker and vibration | | |
+| Automatic brightness | | |
+| Camera and video recording | | |
+| Hardware video playback | | |
+| GPS | | |
+| File transfer over USB | | |
+| Reverse wireless charging | | |
 
 [Full list](docs/features.md)
 
@@ -40,6 +45,10 @@
 | Cover display | 1080 × 2520, 120 Hz |
 | Base | Halium 16, Linux 6.12.38, Android 16 vendor |
 
+## Installing
+
+[Installation guide](docs/install.md). The first test version is not released yet.
+
 ## Building
 
 ```bash
@@ -49,7 +58,7 @@ git clone --recurse-submodules https://github.com/URunDEAD/ubuntu-touch-motorola
 1. Build the [kernel](https://github.com/URunDEAD/linux-motorola-razr-fold#building).
 2. Build the patched packages on arm64 Ubuntu 24.04 (use a container, it changes the system):
    `rootfs/build-packages <debs>`
-3. Build the image:
+3. Build the image, with your public key for SSH over USB, or `SSH_PUBKEY=none`:
    `LOCAL_DEBS=<debs> SSH_PUBKEY=<key.pub> rootfs/build-rootfs <work> <out>`
 
 [docs/rootfs.md](docs/rootfs.md) covers the image, installing and updating. Read the

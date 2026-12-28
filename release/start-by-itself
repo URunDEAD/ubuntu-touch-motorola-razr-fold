@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Makes the phone start Ubuntu Touch without a computer. Writes the partition `boot` of the running slot and nothing else.
+# usage: ./start-by-itself            write our start file
+#        ./start-by-itself --undo     write the phone's original start file back
+# Needs the copy of the original that ./install saved, and refuses to work without it.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+die() { echo "STOPPED: $*" >&2; exit 1; }
+[ $# = 0 ] || [ "$*" = --undo ] || die "usage: ./start-by-itself [--undo]"
+command -v fastboot >/dev/null || die "please install 'fastboot' first"
+[ "$(fastboot devices | grep -c fastboot)" = 1 ] || die "connect exactly one phone, started into the bootloader"
+vars=$(timeout 60 fastboot getvar all 2>&1 | tr -d '\r') || die "the phone does not answer"
+value() { sed -n "s/^(bootloader) $1: *//p" <<<"$vars" | head -1; }
+[ "$(value product)" = blanc ] || die "this is not a Motorola Razr Fold (XT2651-1)"
+[ "$(value snapshot-update-status)" = none ] || die "an Android update is pending"
+[ "$(value battery-voltage)" -ge 3900 ] || die "charge the phone first"
+slot=$(value current-slot)
+# With no start left both slots are out of use, and the bootloader may name none or the wrong one. Ours is b.
+[ "$(value slot-unbootable:_a) $(value slot-unbootable:_b)" != "yes yes" ] || slot=b
+[[ "$slot" = [ab] ]] || die "the running slot is unknown"
+if [ $# = 0 ]; then
+  # Ubuntu Touch can mark only slot b as good, and only beside a slot a that is out of use. Without the mark the phone would go over
+  # to the other slot after seven starts, to older software that it may refuse.
+  [ "$slot" = b ] && [ "$(value slot-unbootable:_a)" = yes ] ||
+    die "on this phone Ubuntu Touch could not tell the bootloader that it starts well (slot $slot, slot a out of use: $(value slot-unbootable:_a)). Use ./start"
+fi
+# Writing gives seven new starts, but not to a slot that is already being counted and still has some.
+left=7
+if [ "$(value "slot-successful:_$slot")" != yes ] && [ "$(value "slot-unbootable:_$slot")" != yes ]; then left=$(value "slot-retry-count:_$slot"); fi
+[[ "$left" = [0-7] ]] || die "the bootloader does not say how many starts are left"
+[ "$left" != 0 ] || die "no start is left. Choose START on the phone: it comes back to the bootloader. Then run this again. That it gives new starts then was read in the bootloader's code, not tried"
+original="$here/original/boot_$slot.img"
+[ -f "$original" ] && (cd "$here/original" && sha256sum --quiet -c "boot_$slot.sha256") ||
+  die "the copy of the phone's original start file is missing or damaged ($original)"
+if [ "${1:-}" = --undo ]; then
+  file="$original"; echo "This puts the original start file back. Ubuntu Touch then needs ./start again."
+  echo "Do not switch the phone on without the computer then: it would try Android, and the bootloader allows only $left such starts."
+else
+  file="$here/boot/boot.img"; echo "The phone will start Ubuntu Touch by itself. Keep the folder $here/original, it is the way back."
+  if [ "$left" -ge 3 ]; then echo "The bootloader now allows $left starts. After one in which the interface ran for five minutes, the next start lifts that limit."
+  else echo "The bootloader allows only $left more starts, too few to lift that limit. When the phone stops in the bootloader, run this again: it should then give seven (read in the bootloader's code, not tried)."; fi
+  echo "To see the state, on the phone: sudo /usr/libexec/blanc/blanc-boot slot"
+fi
+read -r -p "Type WRITE to go on: " answer
+[ "$answer" = WRITE ] || die "nothing was changed"
+fastboot flash "boot_$slot" "$file"
+[ "${1:-}" = --undo ] || fastboot reboot

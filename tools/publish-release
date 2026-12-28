@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Publishes the files the Image workflow built for the current main commit as a test version. .github/workflows/release.yml runs it.
+# usage: publish-release <sha256 of the userdata.img.lz4 that ran on a phone> [--dry-run]   (needs GH_TOKEN and the full history)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tested_sum="$1"; REPO="${GITHUB_REPOSITORY:-URunDEAD/ubuntu-touch-motorola-razr-fold}"
+[[ "$tested_sum" =~ ^[0-9a-f]{64}$ ]] || { echo "not a SHA-256 sum" >&2; exit 2; }
+# main only takes merges from dev, so the built commit is the second parent and has the same content.
+commit=$(git rev-parse --verify -q "HEAD^2") || { echo "HEAD is not a merge from dev" >&2; exit 1; }
+git diff --quiet "$commit" HEAD || { echo "the merge differs from the built commit $commit" >&2; exit 1; }
+work=$(mktemp -d); found=
+for run in $(gh api "repos/$REPO/actions/workflows/image.yml/runs?branch=dev&status=success&per_page=100" \
+  --jq ".workflow_runs[] | select(.head_sha == \"$commit\" and .head_repository.full_name == \"$REPO\") | .id"); do
+  dir="$work/$run"
+  gh run download "$run" -R "$REPO" -n "untested-ubuntu-touch-$commit" -D "$dir" || continue
+  if grep -qxF "$tested_sum  userdata.img.lz4" "$dir/SHA256SUMS"; then found="$dir"; break; fi
+done
+[ -n "$found" ] || { echo "no build of $commit contains the tested file" >&2; exit 1; }
+(cd "$found" && sha256sum --strict -c SHA256SUMS)
+last=$(gh release list -R "$REPO" --exclude-drafts -L 100 --json tagName --jq '.[].tagName | select(test("^test-[0-9]+$"))' | sort -V | tail -1)
+tag="test-$((${last#test-} + 1))"
+linux=$(git -C linux rev-parse HEAD)
+cat >"$work/notes.md" <<NOTES
+Test version of Ubuntu Touch 24.04 for the Motorola Razr Fold (XT2651-1) with Android build \`W3WB36.36-123-2\`.
+
+**Installing erases the phone, and it needs a computer.** Follow the
+[installation guide](https://github.com/$REPO/blob/$tag/docs/install.md). What works and what does not is in the
+[feature list](https://github.com/$REPO/blob/$tag/docs/features.md).
+
+| File | |
+|---|---|
+| \`installer.tar.gz\` | Installer and start files |
+| \`userdata.img.lz4\` | System for a new installation |
+| \`ubuntu.img.zst\` | System for updating an installation |
+| \`SHA256SUMS\` | Checksums |
+
+Source: this repository, the [kernel](https://github.com/URunDEAD/linux-motorola-razr-fold/tree/$linux), and the packages and
+addresses listed in [rootfs/sources.txt](https://github.com/$REPO/blob/$tag/rootfs/sources.txt).
+NOTES
+echo "release $tag"
+if [ "${2:-}" = --dry-run ]; then cat "$work/notes.md"; exit 0; fi
+# A draft first, so that nobody sees a release with files missing.
+gh release create "$tag" -R "$REPO" --draft --prerelease --target "$(git rev-parse HEAD)" --title "Test version ${tag#test-}" --notes-file "$work/notes.md" "$found"/*
+gh release edit "$tag" -R "$REPO" --draft=false

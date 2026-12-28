@@ -11,7 +11,7 @@ const ORDER: &str = "android-data/cache/recovery/ubuntu_command";
 /// Everything a user can have changed. The root image is not in here.
 const DATA: [&str; 3] = ["user-data", "system-data", "android-data"];
 /// Files that switch extras on.
-const SWITCHES: [&str; 4] = [".blanc-adb", ".blanc-share", ".blanc-no-pen", ".blanc-usb-moded"];
+const SWITCHES: [&str; 5] = [".blanc-serial-log", ".blanc-adb", ".blanc-share", ".blanc-no-pen", ".blanc-usb-moded"];
 const TRASH: &str = ".blanc-erase";
 
 /// Erases the user's data below `at` if a reset was ordered, or finishes one that was interrupted.

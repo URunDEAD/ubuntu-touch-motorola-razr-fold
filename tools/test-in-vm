@@ -1,0 +1,298 @@
+#!/usr/bin/env python3
+"""A made-up phone in an emulated machine: disks with the phone's kind of partition tables, our initramfs program, and a small root image.
+It runs the marking of the slot (docs/slots.md) and the filesystem for Android's data (docs/rootfs.md), with power cuts, a full
+disk, and the order that shuts a filesystem down. Contacts no phone, needs no root rights.
+
+usage: tools/test-in-vm <x86-64 kernel> <ubuntu-base-24.04 tar for amd64> [slot|data|reset|cuts]...
+Needs: qemu-system-x86_64 with KVM, fakeroot, e2fsprogs, a static busybox, cargo with the target x86_64-unknown-linux-gnu.
+The kernel needs these built in: loop, ext4, overlayfs (or OVERLAY=<overlay.ko>), virtio-scsi, boot config."""
+import os, random, shutil, struct, subprocess, sys, tempfile, time, zlib
+from pathlib import Path
+
+TOP = Path(__file__).resolve().parent.parent
+KERNEL, BASE = map(os.path.abspath, sys.argv[1:3])
+WANTED = sys.argv[3:] or ["slot", "data", "reset", "cuts"]
+WORK = Path(tempfile.mkdtemp(prefix="phone-vm-", dir=os.environ.get("TMPDIR", "/var/tmp")))
+B, MIB = 4096, 1 << 20
+os.environ["PATH"] += ":/usr/sbin:/sbin"
+failed = []
+
+def check(good, what):
+    print("ok   " if good else "FAIL ", what, flush=True)
+    if not good: failed.append(what)
+def run(*a, **k): return subprocess.run(a, check=True, **k)
+
+# ---- the disks. Names, places and flags as on the phone, most sizes smaller.
+A_FLAGS, OTHER = 0x00B2, 0x0040          # slot a: unbootable, successful
+def b_flags(left, good=False): return 7 | left << 3 | (0x40 if good else 0)
+def entry(n, name, first, last, flags):
+    return bytes([0x20 + n]) * 16 + bytes([0x80 + n]) * 16 + struct.pack("<QQQ", first, last, flags << 48) + name.encode("utf-16le").ljust(72, b"\0")
+def table(path, blocks, parts):
+    e = b"".join(entry(n, *p) for n, p in enumerate(parts)); count = len(parts); pad = -(-len(e) // B)
+    def header(my, other, at):
+        h = struct.pack("<8sIIIIQQQQ16sQIII", b"EFI PART", 0x10000, 92, 0, 0, my, other, 6, blocks - 2 - pad, path.name[:3].encode() * 5 + b"x", at, count, 128, zlib.crc32(e))
+        return (h[:16] + struct.pack("<I", zlib.crc32(h)) + h[20:]).ljust(B, b"\0")
+    with open(path, "r+b" if path.exists() else "w+b") as f:
+        f.truncate(blocks * B)
+        f.write((bytes(446) + bytes([0, 0, 2, 0, 0xEE, 0xFF, 0xFF, 0xFF]) + struct.pack("<II", 1, blocks - 1)).ljust(510, b"\0") + b"\x55\xAA")
+        f.seek(B); f.write(header(1, blocks - 1, 2) + e.ljust(pad * B, b"\0"))
+        f.seek((blocks - 1 - pad) * B); f.write(e.ljust(pad * B, b"\0") + header(blocks - 1, 1, blocks - 1 - pad))
+
+class Phone:
+    """A directory with the disks, and the part of the bootloader that counts starts."""
+    def __init__(self, name, userdata, left=7, boot="blanc.disk=ui blanc.from=boot"):
+        self.dir = WORK / name; self.dir.mkdir(); self.left, self.good, self.boot = left, False, boot
+        self.userdata = self.dir / "sde"; self.blocks = os.path.getsize(userdata) // B
+        for n in "abc": table(self.dir / f"sd{n}", 4096, [(f"{n}{i}", 32 + 64 * i, 95 + 64 * i, 0) for i in range(3)])
+        table(self.dir / "sdd", 8192, [("uefi_a", 32, 95, OTHER), ("boot_a", 96, 351, A_FLAGS)])
+        table(self.userdata, self.blocks + 64, [("userdata", 32, 31 + self.blocks, 0)])
+        run("dd", f"if={userdata}", f"of={self.userdata}", "bs=4096", "seek=32", "conv=notrunc,sparse", "status=none")
+        self.write_table(); self.write_boot(boot)
+    def write_boot(self, options):       # boot_b as tools/make-boot fills it
+        with open(self.dir / "sdf", "r+b") as f:
+            f.seek(96 * B); f.write((b"ANDROID!".ljust(40, b"\0") + bytes([4, 0, 0, 0]) + f"rdinit=/blanc-init {options} panic=10".encode()).ljust(B, b"\0"))
+    def copy(self, name):
+        new = object.__new__(Phone); new.__dict__.update(self.__dict__); new.dir = WORK / name; new.left, new.good = self.flags()
+        run("cp", "-r", "--sparse=always", self.dir, new.dir); new.userdata = new.dir / "sde"; return new
+    def write_table(self):
+        table(self.dir / "sdf", 8192, [("uefi_b", 32, 95, OTHER), ("boot_b", 96, 351, b_flags(self.left, self.good)), ("modem_b", 352, 607, OTHER)])
+    def flags(self):
+        f = open(self.dir / "sdf", "rb"); f.seek(2 * B + 128 + 48); v = struct.unpack("<Q", f.read(8))[0] >> 48; return v >> 3 & 7, bool(v & 0x40)
+    def disk(self, n): return (self.dir / f"sd{n}").read_bytes()
+    def start(self, job, normal=True, options=None, slot="b", cut=None, limit=900):
+        """Runs until the machine switches itself off. Returns what the serial port said."""
+        self.left, self.good = self.flags()
+        if normal and not self.good:
+            assert self.left, "the bootloader would refuse this start"
+            self.left -= 1; self.write_table()
+        config = f'androidboot.slot_suffix = "_{slot}"\n'.encode(); config += bytes(-len(config) % 4)
+        initrd = self.dir / "initrd"; data = INITRD.read_bytes(); data += bytes(-len(data) % 4)
+        initrd.write_bytes(data + config + struct.pack("<II", len(config), sum(config)) + b"#BOOTCONFIG\n")
+        cmd = ["qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-m", "1500", "-smp", "2", "-nic", "none", "-display", "none", "-no-reboot", "-serial", "stdio", "-monitor", "none",
+               "-kernel", KERNEL, "-initrd", str(initrd), "-device", "virtio-scsi-pci",
+               "-append", f"console=ttyS0 bootconfig loglevel=6 panic=-1 rdinit=/{'cut-init' if cut else 'blanc-init'} {options or self.boot} test.job={job}"]
+        for i, n in enumerate("abcdef"):
+            cmd += ["-drive", f"if=none,id=d{n},format=raw,discard=unmap,file={self.dir}/sd{n}", "-device", f"scsi-hd,drive=d{n},lun={i},logical_block_size=4096,physical_block_size=4096"]
+        log = open(self.dir / "serial.log", "ab"); p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL); said = b""; end = time.time() + limit
+        os.set_blocking(p.stdout.fileno(), False); at = None
+        while p.poll() is None:
+            said += p.stdout.read() or b""
+            if at is None and cut and b"JOB BEGINS" in said: at = time.time() + cut
+            if at and time.time() > at or time.time() > end: p.kill(); p.wait()   # the power is gone
+            time.sleep(0.005)
+        said += p.stdout.read() or b""; log.write(said)
+        if time.time() > end: failed.append("a start took too long"); print("FAIL  a start took too long")
+        return said.decode(errors="replace").replace("\r", "")
+
+# ---- what runs in the machine
+INIT = r'''#!/bin/bash
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+exec >/dev/ttyS0 2>&1 </dev/null
+job=$(sed -n 's/.*test.job=\([a-z-]*\).*/\1/p' /proc/cmdline)
+mount --make-rshared /
+[ ! -e /overlay.ko ] || /usr/bin/busybox insmod /overlay.ko
+mount --bind /userdata/android-data /var/lib/android-data
+mount -t tmpfs android /android; mkdir -p /android/data /android/cache /userdata/android-data/cache
+b=/usr/libexec/blanc/blanc-boot
+say() { echo "SAYS $*"; }
+ok() { if [ "$1" = 0 ]; then echo "GOOD $2"; else echo "BAD $2"; fi; }
+views() { # as mount-android-partitions does
+    mount -o bind /var/lib/android-data /android/data
+    mount -o bind /userdata/android-data/cache /android/cache
+    mount --rbind /android /var/lib/lxc/android/rootfs
+}
+list() { (cd "$1" && find . -mindepth 1 \( -path ./cache -o -path ./lost+found -o -name 'blanc-data.img*' \) -prune -o -printf '%P %y %m %U:%G %T@ %l %n\n' | sort;
+    find . \( -path ./cache -o -path ./lost+found -o -name 'blanc-data.img*' \) -prune -o -type f -print0 | sort -z | xargs -0 -r sha256sum) | sha256sum; }
+# What Android's init orders when it ends: EXT4_IOC_SHUTDOWN.
+order() { perl -e 'open(F, "<", $ARGV[0]) or die; my $v = pack("I", 0); ioctl(F, 0x8004587d, $v) or die "refused: $!\n"' "$1"; }
+writable() { echo x >"$1/.probe" && sync "$1/.probe" && [ "$(cat "$1/.probe")" = x ] && rm "$1/.probe"; }
+own() { [ "$(stat -c %d "$1")" != "$(stat -c %d /userdata)" ]; }
+say "open: $(for d in /sys/class/block/sd*; do [ "$(blockdev --getro "/dev/${d##*/}")" = 1 ] || sed -n 's/PARTNAME=//p;s/DEVTYPE=disk/disk/p' "$d/uevent"; done | xargs)."
+echo "JOB BEGINS"
+case $job in
+healthy)
+    $b data; ok $? "data"
+    /usr/sbin/lomiri-system-compositor -c 'while :; do read -t 1000 <>/dev/zero; done' & /usr/bin/lomiri -c 'sleep 1000; :' &
+    $b slot; time $b healthy; ok $? "healthy"
+    cat /userdata/.blanc-healthy; ls -la /userdata/.blanc-slot; $b slot ;;
+healthy-again) $b healthy; ok $? "healthy"; $b slot; ls -A /userdata ;;
+other-slot) $b slot | grep -q 'runs slot a'; ok $? "the owner can read that" ;;
+state) $b slot; ok $? "slot"; ls -la /userdata/ /userdata/.blanc-slot; cat /userdata/.blanc-slot/result.txt ;;
+move)
+    before=$(list /userdata/android-data); echo "$before" >/userdata/expected
+    $b data; ok $? "data"
+    ! own /userdata/android-data; ok $? "the folder itself is not covered"
+    [ "$(list /var/lib/android-data)" = "$before" ]; ok $? "everything arrived"
+    [ "$(ls -A /userdata/android-data | xargs)" = "blanc-data.img cache" ]; ok $? "the old files are gone"
+    own /var/lib/android-data; ok $? "a filesystem of its own"
+    [ "$(stat -c '%a %u:%g' /var/lib/android-data)" = "771 1000:1000" ]; ok $? "owner and mode of the top folder"
+    [ "$(cat /sys/dev/block/$(stat -c '%Hd:%Ld' /var/lib/android-data)/queue/discard_max_bytes)" = 0 ]; ok $? "blocks are not given back"
+    say "$(stat -c 'image %s bytes, %b blocks' /userdata/android-data/blanc-data.img)"
+    s=$(date +%s%N); $b data; ok $? "a second call"; say "second call $((($(date +%s%N) - s) / 1000000)) ms"
+    [ "$(grep -c ' /var/lib/android-data ' /proc/mounts)" = 2 ]; ok $? "mounted once"
+    views; own /var/lib/lxc/android/rootfs/data; ok $? "the container sees the new filesystem"
+    echo 1 >/android/data/new
+    order /android/data; ok $? "init's order is taken"
+    ! writable /android/data; ok $? "and /data is dead"
+    writable /userdata && writable /userdata/user-data; ok $? "home and system stay alive"
+    $b data; ok $? "mounting again"
+    for d in /var/lib/android-data /android/data /var/lib/lxc/android/rootfs/data; do writable $d && own $d; ok $? "$d is alive again"; done
+    [ "$(stat -c %d /android/data)" = "$(stat -c %d /var/lib/lxc/android/rootfs/data)" ]; ok $? "Ubuntu and Android see the same"
+    [ -e /android/data/vendor/file1 ]; ok $? "with its content"
+    rm -f /android/data/new; list /var/lib/android-data >/userdata/expected ;;
+again) $b data; ok $? "data"; [ "$(list /var/lib/android-data)" = "$(cat /userdata/expected)" ]; ok $? "the content is the same after a restart"
+    debugfs -R 'ea_get /vendor/file5 user.blanc' /userdata/android-data/blanc-data.img 2>/dev/null | grep -q 7; ok $? "extended attributes too"
+    own /var/lib/android-data; ok $? "a filesystem of its own"; writable /var/lib/android-data; ok $? "it can be written"
+    [ "$(ls -A /userdata/android-data | xargs)" = "blanc-data.img cache" ]; ok $? "nothing else is left" ;;
+old-system) mkdir /userdata/android-data/vendor; echo stale >/userdata/android-data/vendor/file1 ;;
+full)
+    list /userdata/android-data >/userdata/expected
+    fallocate -l $(($(df --output=avail -B1 /userdata | tail -1) - 100 * 1048576)) /userdata/fill
+    $b data; ok $? "data"; own /var/lib/android-data; ok $? "a filesystem of its own"
+    [ "$(list /var/lib/android-data)" = "$(cat /userdata/expected)" ]; ok $? "Android sees its old data"
+    writable /var/lib/android-data; ok $? "and can write"; echo y >/var/lib/android-data/vendor/file1
+    [ "$(cat /userdata/android-data/vendor/file1)" != y ]; ok $? "the old data is not changed"
+    ! order /var/lib/android-data; ok $? "init's order is refused"; writable /userdata; ok $? "the system stays alive"
+    [ ! -e /userdata/android-data/blanc-data.img.new ]; ok $? "no unfinished image is left"
+    list /userdata/android-data | cmp - /userdata/expected; ok $? "nothing was lost"
+    echo x >/userdata/android-data/cache/ubuntu; rm /userdata/fill ;;
+damage) dd if=/dev/urandom of=/userdata/android-data/blanc-data.img bs=1M count=300 conv=notrunc status=none ;;
+damaged) $b data; ok $? "data"; own /var/lib/android-data; ok $? "a filesystem of its own"; writable /var/lib/android-data; ok $? "Android can write"
+    ! order /var/lib/android-data; [ -s /userdata/android-data/blanc-data.img ]; ok $? "the damaged file is kept" ;;
+control) # without the repair: the test must notice
+    views; order /android/data; ok $? "init's order is taken"; ! writable /userdata/user-data; ok $? "home is dead, as it was before the repair" ;;
+order-reset) $b data; views; mkdir -p /android/cache/recovery; echo "format data" >/android/cache/recovery/ubuntu_command; ls -A /userdata/android-data ;;
+after-reset) [ -z "$(ls -A /userdata/android-data)" ] || [ "$(ls -A /userdata/android-data)" = cache ]; ok $? "a reset erased Android's data"
+    [ ! -e /userdata/user-data/photo ]; ok $? "and the owner's"; $b data; ok $? "data"; own /var/lib/android-data; ok $? "a new filesystem"
+    [ "$(ls -A /var/lib/android-data | xargs)" = "cache lost+found" ]; ok $? "that is empty" ;;
+compare) $b data; own /var/lib/android-data && [ "$(list /var/lib/android-data)" = "$(cat /userdata/seed)" ]; ok $? "the content is complete" ;;
+seed) list /userdata/android-data >/userdata/seed ;;
+cut) $b data; echo "MOVED"; sync ;;
+esac
+dmesg | grep -E 'blanc-boot:|blanc-init: (slot|reset|could)|shut down requested|EXT4-fs error' | sed 's/^/KERNEL /'
+echo "JOB ENDS"
+sync; echo o >/proc/sysrq-trigger; sleep 100
+'''
+# Like blanc-init from the unlocking on, without its waiting for USB: for the many power cuts.
+CUT = r'''#!/bin/busybox sh
+/bin/busybox --install -s /bin; export PATH=/bin
+mount -t devtmpfs dev /dev; mount -t proc proc /proc; mount -t sysfs sys /sys
+until d=$(grep -lx PARTNAME=userdata /sys/class/block/sd*/uevent) && [ -n "$d" ]; do sleep 0.1; done; d=${d%/uevent}; d=/dev/${d##*/}
+mkdir -p /data /root; mount -t ext4 -o noatime,nosuid,nodev $d /data; mount -t ext4 -o loop,ro /data/ubuntu.img /root; mount -o move /data /root/userdata
+mount -t tmpfs run /root/run; for d in dev proc sys; do mount -o move /$d /root/$d; done
+exec switch_root /root /sbin/init
+'''
+os.chmod(WORK, 0o755)
+print("building in", WORK, flush=True)
+env = dict(os.environ, RUSTFLAGS="-C target-feature=+crt-static", CARGO_TARGET_DIR=os.environ.get("CARGO_TARGET_DIR", str(WORK / "cargo")))
+for c in "rootfs/slot", "rootfs/blanc-boot", "initramfs/blanc-init":
+    run("cargo", "build", "-q", "--locked", "--release", "--target", "x86_64-unknown-linux-gnu", cwd=TOP / c, env=env)
+bins = Path(env["CARGO_TARGET_DIR"]) / "x86_64-unknown-linux-gnu/release"
+i = WORK / "initramfs"
+for d in "bin", "dev", "proc", "sys", "tmp": (i / d).mkdir(parents=True)
+shutil.copy(shutil.which("busybox"), i / "bin/busybox"); shutil.copy(bins / "blanc-init", i); shutil.copy(bins / "blanc-slot", i)
+(i / "cut-init").write_text(CUT); (i / "cut-init").chmod(0o755)
+(i / "init").touch()          # older versions of busybox want to see one before they change to the new root
+INITRD = WORK / "initrd"
+run("fakeroot", "sh", "-c", f"cd {i} && mknod dev/console c 5 1 && mknod dev/null c 1 3 && find . | cpio -o -H newc --quiet >{INITRD}")
+root = WORK / "root"; root.mkdir()
+SEED = r'''
+umask 022
+tar -xpf "$1" -C "$2"; cd "$2"
+mkdir -p userdata android run var/lib/android-data var/lib/lxc/android/rootfs usr/libexec/blanc etc/system-image home
+cp "$3/blanc-boot" "$3/blanc-slot" usr/libexec/blanc/; rm -f sbin/init usr/sbin/init; cp "$4" usr/sbin/init; chmod 755 usr/sbin/init
+cp usr/bin/bash usr/bin/lomiri; cp usr/bin/bash usr/sbin/lomiri-system-compositor
+[ -z "${OVERLAY:-}" ] || cp "$OVERLAY" overlay.ko
+cp "$(command -v busybox)" usr/bin/busybox
+printf '%s\n' '/var/lib/android-data android-data persistent none none' '/home user-data persistent transition none' >etc/system-image/writable-paths; : >etc/fstab
+touch usr/lib/clock-epoch
+mke2fs -q -t ext4 -b 4096 -m 0 -d . "$5/ubuntu.img" 400M
+mkdir -p "$5/android-data/vendor/deep/er" "$5/android-data/vendor_de/0/fpdata" "$5/android-data/misc" "$5/user-data" "$5/android-data/cache"
+cd "$5/android-data"; for n in $(seq 1500); do head -c $((n * 13)) /dev/urandom >vendor/file$n; done
+head -c 200M /dev/urandom >misc/large; truncate -s 300M misc/sparse; ln vendor/file1 vendor/deep/hard; ln -s ../nowhere vendor/link; mkfifo misc/pipe
+mkdir misc/tiny; (cd misc/tiny; seq 30000 | xargs touch);
+chmod 640 vendor/file2; chown 1000:1001 vendor/file2 vendor/deep; chmod 2770 vendor/deep; chown 9999:3003 vendor_de/0/fpdata; echo print >vendor_de/0/fpdata/one; chmod 000 vendor/file3
+touch -d 2020-02-02 vendor/file4 vendor/deep; python3 -c 'import os; os.setxattr("vendor/file5", "user.blanc", b"7")'
+chown 1000:1000 .; chmod 771 .; chown 1000:2001 cache; chmod 770 cache; echo photo >"$5/user-data/photo"
+mke2fs -q -t ext4 -b 4096 -m 0 -O '^orphan_file,^metadata_csum_seed' -d "$5" "$6" 4G
+'''
+(WORK / "init").write_text(INIT); (WORK / "ud").mkdir()
+UD = WORK / "userdata.img"
+run("fakeroot", "bash", "-euc", SEED, "seed", BASE, root, bins, WORK / "init", WORK / "ud", UD)
+
+def judge(said, title, dies=False):
+    lines = said.splitlines()
+    for l in lines:
+        if l.startswith("GOOD "): check(True, f"{title}: {l[5:]}")
+        if l.startswith("BAD "): check(False, f"{title}: {l[4:]}")
+    if "JOB ENDS" not in lines and not dies: check(False, f"{title}: the start did not finish"); end = next((n for n, l in enumerate(lines) if "Kernel panic" in l), len(lines)); print("\n".join(lines[max(0, end - 15):end + 1]))
+    return said
+def kernel(said): return "\n".join(l for l in said.splitlines() if l.startswith("KERNEL "))
+
+if "slot" in WANTED:
+    p = Phone("slot", UD)
+    said = judge(p.start("healthy"), "first start")
+    check("open: disk userdata." in said, "only userdata and its disk can be written")
+    check("left=6" in said and p.flags() == (6, False), "the note names six starts, nothing is marked yet")
+    check("that are left: 6." in said and "The next start marks the slot." in said, "the owner can read that")
+    after_good = [p.copy(n) for n in ("a", "new-file", "fault", "computer")]
+    before = p.disk("f")
+    said = judge(p.start("state", normal=False), "same file from memory")
+    check(p.disk("f") == before and "The next start marks" in said, "a start from memory marks nothing and keeps the note")
+    others = [p.disk(n) for n in "abcd"]
+    said = judge(p.start("state"), "second normal start"); print(kernel(said))
+    check(p.flags() == (5, True), "slot b is marked"); marked = p.disk("f")
+    p.left, p.good = 5, True; p.write_table(); check(p.disk("f") == marked, "nothing but the mark and the checksums changed")
+    check(others == [p.disk(n) for n in "abcd"], "the other disks are untouched")
+    check("Slot b is marked as good" in said and "SHA256SUMS" in said and ".blanc-healthy" not in said and "open: disk userdata." in said, "saved tables kept, note gone, disks protected")
+    said = judge(p.start("healthy-again"), "third start"); check(p.disk("f") == marked and "marking slot b" not in said, "never twice")
+    # The same note, and one attempt taken as in a normal start: only the slot, the file or the way of starting is wrong.
+    a, new, fault, computer = after_good
+    for q in after_good: q.left = 5; q.write_table()
+    before = a.disk("f"); judge(a.start("other-slot", normal=False, slot="a"), "slot a"); check(a.disk("f") == before, "never on slot a")
+    before = computer.disk("f"); said = judge(computer.start("state", normal=False, options="blanc.disk=ui"), "the file of ./start")
+    check(computer.disk("f") == before and "came from the computer" in said, "never in a start with the file of ./start")
+    new.write_boot(new.boot + " new"); before = new.disk("f"); said = judge(new.start("state", normal=False), "a new start file")
+    check(new.disk("f") == before and "has to prove itself" in kernel(said) and "interface ran for five minutes" in said, "a new start file is not marked by the old note")
+    with open(fault.dir / "sdf", "r+b") as f: f.seek(8191 * B + 60); f.write(b"\xA5")
+    before = fault.disk("f"); said = fault.start("state", normal=False)
+    check(fault.disk("f") == before and "slot: the state cannot be read" in kernel(said) and "JOB ENDS" in said, "with a damaged table nothing is written, the log says so, and the system starts")
+    # Few attempts: three are enough, two are not, and nobody is promised anything.
+    p = Phone("three", UD, left=3); said = judge(p.start("healthy"), "three left"); check("The next start marks" in said, "three are enough")
+    judge(p.start("state"), "three left, next start"); check(p.flags() == (1, True), "and the mark comes")
+    p = Phone("two", UD, left=2); said = judge(p.start("healthy-again"), "two left")
+    check("too few for the mark" in said and "The next start marks" not in said, "two are too few, and it is said"); judge(p.start("state"), "two left, next start")
+    check(p.flags() == (0, False), "nothing is marked")
+    p = Phone("old-file", UD, boot="blanc.disk=ui"); said = judge(p.start("healthy-again"), "an older start file")
+    check("from an older version" in said and "does not count" not in said and ".blanc-healthy" not in said, "the owner reads that it counts, and what helps")
+if "data" in WANTED:
+    said = judge(Phone("control", UD).start("control"), "without the repair", dies=True)      # the machine may not get to its end
+    check("GOOD home is dead" in said, "the test notices what the repair is for")
+    p = Phone("data", UD); said = judge(p.start("move"), "move"); print("\n".join(l for l in said.splitlines() if l.startswith(("SAYS", "KERNEL"))))
+    judge(p.start("again"), "next start")
+    p.start("old-system"); judge(p.start("again"), "after an older system wrote beside the image")
+    p.start("damage"); print(kernel(judge(p.start("damaged"), "damaged image")))
+    p = Phone("full", UD); print(kernel(judge(p.start("full"), "full disk"))); judge(p.start("move"), "with space again")
+if "reset" in WANTED:
+    p = Phone("reset", UD); p.start("order-reset"); print(kernel(judge(p.start("after-reset"), "reset")))
+if "cuts" in WANTED:
+    # The machine itself notes what must arrive.
+    p = Phone("seed", UD); p.start("seed"); UD = WORK / "seeded.img"
+    run("dd", f"if={p.userdata}", f"of={UD}", "bs=4096", "skip=32", f"count={p.blocks}", "conv=sparse", "status=none")
+    p = Phone("whole", UD); said = p.start("cut", cut=600); check("MOVED" in said, "a move without a cut")
+    seconds = float(os.environ.get("MOVE_SECONDS", 1.5)); where = {}
+    for n in range(int(os.environ.get("CUTS", 30))):
+        p = Phone(f"cut{n}", UD); p.left = 7; p.write_table()
+        said = p.start("cut", cut=random.uniform(0.05, seconds)); done = "MOVED" in said
+        if n % 3 == 0: p.start("cut", cut=random.uniform(0.05, seconds))     # cut twice
+        run("dd", f"if={p.userdata}", f"of={p.dir}/ud", "bs=4096", "skip=32", f"count={p.blocks}", "conv=sparse", "status=none")
+        subprocess.run(["e2fsck", "-fy", f"{p.dir}/ud"], capture_output=True)
+        names = subprocess.run(["debugfs", "-R", "ls -p /android-data", f"{p.dir}/ud"], capture_output=True, text=True).stdout
+        state = "moved" if "blanc-data.img/" in names and "/misc/" not in names else "removing the old" if "blanc-data.img/" in names else "copying" if "blanc-data.img.new" in names else "before"
+        where[state] = where.get(state, 0) + 1
+        p.write_table(); said = p.start("compare", cut=600)
+        check("GOOD the content is complete" in said, f"cut {n}: {state}")
+        shutil.rmtree(p.dir)
+    print("cuts hit:", where)
+if failed: print(f"{len(failed)} failed; see {WORK}"); sys.exit(1)
+shutil.rmtree(WORK); print("all passed")

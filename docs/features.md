@@ -12,8 +12,7 @@
 |---|:---:|
 | Manual brightness | ✅ |
 | Torchlight | ✅ |
-| Vibration | 🧪 |
-| Notification LED | 🧪 |
+| Vibration | ✅ |
 
 ## Camera
 
@@ -84,8 +83,8 @@
 
 | Feature | |
 |---|:---:|
-| Automatic brightness | 🧪 |
-| Fingerprint reader | 🧪 |
+| Automatic brightness | ✅ |
+| Fingerprint reader | ✅ |
 | GPS | ✅ |
 | Proximity | 🧪 |
 | Rotation | ✅ |
@@ -97,7 +96,7 @@
 | Feature | |
 |---|:---:|
 | Earphones | 🧪 |
-| Loudspeaker | 🧪 |
+| Loudspeaker | ✅ |
 | Microphone | ✅ |
 | Volume control | ✅ |
 
@@ -128,13 +127,13 @@
 | Hinge angle and postures | 🧪 |
 | High and variable refresh rate | 🧪 |
 | HDR | ❌ |
-| Pen: position and pressure | 🧪 |
+| Pen: position and pressure | ✅ |
 | Pen: tilt | ❌ |
 | Pen: hover | ❌ |
-| Pen: button | 🧪 |
-| Pen on the cover display | 🧪 |
+| Pen: button | ✅ |
+| Pen on the cover display | ✅ |
 | Touch strip or touchpad mode | ❌ |
-| All rear and front cameras | 🧪 |
+| All rear and front cameras | ✅ |
 | Face unlock | ❌ |
 | eSIM | ❌ |
 | 5G | 🧪 |
@@ -142,11 +141,13 @@
 | UWB | ❌ |
 | NFC card emulation | ❌ |
 | Wi-Fi Direct, Aware and RTT | ❌ |
-| Reverse wireless charging | ❌ |
+| Reverse wireless charging | ✅ |
 | Fast wired charging | 🧪 |
 | Desktop mode on an external display | ❌ |
 | Barometer, compass, step counter | 🧪 |
-| Lift, flip and chop gestures | ❌ |
+| Chop for torch | ✅ |
+| Flip to silence | ✅ |
+| Lift gestures | ❌ |
 | Two-cell battery reporting | ✅ |
 | AI key | 🧪 |
 | Phone case detection | ❌ |

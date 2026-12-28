@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Installs Ubuntu Touch on a Motorola Razr Fold. ERASES THE PHONE. Writes the partition `userdata` and nothing else.
+# usage: ./install <userdata.img.lz4>
+#   OTHER_BUILD=yes   go on although the phone has another Android build than the one this was made for
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+BUILD=W3WB36.36-123-2
+die() { echo "STOPPED: $*" >&2; exit 1; }
+[ $# = 1 ] && [ -f "$1" ] || die "usage: ./install <userdata.img.lz4>"
+for t in fastboot python3 nc ip ping sudo sha256sum; do command -v "$t" >/dev/null || die "please install '$t' first"; done
+SIZE=$(sed -n 's/^SIZE=//p' "$here/manifest") SUM=$(sed -n 's/^SUM=//p' "$here/manifest") want=$(sed -n 's/^PACKED_SUM=//p' "$here/manifest")
+echo "checking the download"
+[ "$(sha256sum "$1" | cut -d' ' -f1)" = "$want" ] || die "$1 is damaged or belongs to another version of this installer"
+
+[ "$(fastboot devices | grep -c fastboot)" = 1 ] || die "connect exactly one phone, started into the bootloader"
+vars=$(timeout 60 fastboot getvar all 2>&1 | tr -d '\r') || die "the phone does not answer"
+value() { sed -n "s/^(bootloader) $1\(\[[0-9]*\]\)\{0,1\}: *//p" <<<"$vars" | tr -d '\n'; }
+[ "$(value product)" = blanc ] || die "this is not a Motorola Razr Fold (XT2651-1)"
+case $(value securestate) in flashing_unlocked*) ;; *) die "the bootloader is locked. Motorola's website explains how to unlock it" ;; esac
+battery=$(value battery-voltage)
+[ "${battery:-0}" -ge 3900 ] || die "charge the phone first"
+case $(value ro.build.fingerprint) in
+  */"$BUILD"/*) ;;
+  *) [ "${OTHER_BUILD:-}" = yes ] || die "the phone has the Android build '$(value ro.build.fingerprint)', but this was made for $BUILD" ;;
+esac
+
+echo
+echo "This erases everything on the phone: apps, photos, accounts, all of it."
+read -r -p "Type ERASE to go on: " answer
+[ "$answer" = ERASE ] || die "nothing was changed"
+sudo -v || die "administrator rights are needed for the USB network"
+mkdir -p "$here/logs"
+SAVE_BOOT="$here/original" ERASE_USER_DATA=yes PACKED=$(realpath "$1") SIZE=$SIZE SUM=$SUM BOOTIMG="$here/boot/install.img" "$here/tools/install-ubuntu" "$here" "$here/logs"
+# The connection ends with the restart, so an answer cannot be expected.
+timeout 10 python3 -I "$here/tools/phone-shell" '/blanc-init reboot bootloader' >/dev/null 2>&1 || true
+echo "Ubuntu Touch is installed. When the phone is back in the bootloader, run ./start"
+echo "Keep the folder $here/original: it holds the phone's original start file."

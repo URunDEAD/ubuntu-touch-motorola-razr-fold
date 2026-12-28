@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Offline checks of an image made by build-rootfs. Uses sudo only to loop-mount the image read-only
-# and to unmount it again. usage: rootfs/check-rootfs <ubuntu.img>
+# and to unmount it again. usage: [SSH_PUBKEY=none] rootfs/check-rootfs <ubuntu.img>   (none: there must be no login key)
 set -uo pipefail
 export LC_ALL=C PATH=$PATH:/usr/sbin
 top=$(cd "$(dirname "$0")/.." && pwd)
@@ -18,6 +18,8 @@ ok 0 "mounts read-only"
 lib="$m/usr/lib/aarch64-linux-gnu"
 grep -aq QTMIR_SENSOR_AXES "$lib/libqt5mir1server.so.1" && grep -aq "primary display moves" "$lib/mir1/server-platform/graphics-android2.so.16"
 ok $? "the display packages contain the patches for folding"
+d=0; for k in power gestures; do grep -aq "io.github.urundead.blanc.$k" "$m/usr/share/glib-2.0/schemas/gschemas.compiled" || d=1; done
+ok $d "our own settings are known"
 
 # Every overlay file is present and unchanged, owned by root, and not writable by others.
 d=0
@@ -30,14 +32,14 @@ ok $d "overlay files are in place"
 ok $? "vendor replacements, keys and helper belong to root and are not writable by others"
 file -b "$m/usr/libexec/blanc/blanc-boot" | grep -q 'ARM aarch64.*statically linked'; ok $? "helper is a static arm64 program"
 [ -x "$m/usr/share/halium-overlay/vendor/bin/vndservicemanager" ]; ok $? "vndservicemanager is executable"
-[ -x "$m/usr/libexec/blanc/blanc-absent-services" ] && [ -x "$m/usr/libexec/blanc/blanc-display-rate" ] && [ -x "$m/usr/libexec/blanc/blanc-shared-secret" ] && [ -x "$m/usr/libexec/blanc/blanc-input" ]; ok $? "the driver helpers are executable"
+[ -x "$m/usr/libexec/blanc/blanc-absent-services" ] && [ -x "$m/usr/libexec/blanc/blanc-display-rate" ] && [ -x "$m/usr/libexec/blanc/blanc-shared-secret" ] && [ -x "$m/usr/libexec/blanc/blanc-input" ] && [ -x "$m/usr/libexec/blanc/blanc-slot" ]; ok $? "the driver helpers are executable"
 for q in 5 6; do
     grep -q handleScreenRefreshRateChange "$m/usr/lib/aarch64-linux-gnu/qt$q/plugins/platforms/libqpa-ubuntumirclient.so"
     ok $? "Qt $q apps learn the display's frame rate"
 done
 
 # Units
-for u in blanc-storage blanc-usb blanc-ssh blanc-dhcp blanc-serial-log blanc-coldplug; do
+for u in blanc-storage blanc-usb blanc-ssh blanc-dhcp blanc-serial-log blanc-coldplug blanc-grow blanc-healthy; do
     systemctl --root="$m" is-enabled -q "$u.service"
     ls "$m"/usr/lib/systemd/system/*.wants/$u.service >/dev/null 2>&1; ok $? "$u.service starts at boot"
 done
@@ -49,7 +51,7 @@ for u in ssh.service ssh.socket adbd.service adbd.socket; do
 done
 grep -qx 'ConditionPathExists=/userdata/.blanc-usb-moded' "$m/usr/lib/systemd/system/usb-moded.service.d/blanc.conf"
 ok $? "usb-moded, which could start adb, is held"
-out=$(systemd-analyze verify --root="$m" --man=no --recursive-errors=no blanc-{storage,usb,ssh,dhcp,serial-log,coldplug}.service \
+out=$(systemd-analyze verify --root="$m" --man=no --recursive-errors=no blanc-{storage,usb,ssh,dhcp,serial-log,coldplug,grow,healthy}.service \
     usb-moded.service usb-moded-ssh.service lxc-android-config.service mount-android-partitions.service bluebinder.service \
     sensorfwd.service hfd-service.service repowerd.service lightdm.service apparmor.service default.target 2>&1 |
     grep -E 'blanc|cycle|deleted' | grep -v '/bluebinder.service:16: Unknown key')   # that line is UBports' own
@@ -60,8 +62,15 @@ out=$(systemd-analyze verify --root="$m" --man=no --recursive-errors=no blanc-{s
 shadow=$(raw "cat /etc/shadow"; raw "cat /var/lib/extrausers/shadow")
 [ -n "$shadow" ] && ! cut -d: -f2 <<<"$shadow" | grep -q '^\$'; ok $? "no account has a password set"
 [ "$(cut -d: -f1,2 <<<"$shadow" | grep -c ':$')" = 1 ] && grep -q '^phablet::' <<<"$shadow"; ok $? "only phablet has an empty password, as Ubuntu Touch ships it"
-ssh-keygen -lf "$m/usr/share/blanc/ssh/phablet" >/dev/null 2>&1; ok $? "a login key is installed"
-[ "$(awk '{print NF}' "$m/usr/share/blanc/ssh/phablet")" = 2 ]; ok $? "the login key has no comment"
+if [ "${SSH_PUBKEY:-}" = none ]; then
+    [ -z "$(sudo -n find "$m/usr/share/blanc/ssh" "$m/root" "$m/home" "$m/etc/skel" "$m/etc/ssh" \( -path '*/blanc/ssh/*' -o -name 'authorized_keys*' \) -type f)" ]
+    ok $? "no login key is installed"
+    [ -f "$m/usr/lib/modules/blanc/hci_vhci.ko" ]; ok $? "the Bluetooth module is installed"
+else
+    ssh-keygen -lf "$m/usr/share/blanc/ssh/phablet" >/dev/null 2>&1; ok $? "a login key is installed"
+    [ "$(awk '{print NF}' "$m/usr/share/blanc/ssh/phablet")" = 2 ]; ok $? "the login key has no comment"
+fi
+[ -x "$m/usr/sbin/resize2fs" ]; ok $? "resize2fs is there, to use the whole storage"
 for u in blanc-ssh.service usb-moded-ssh.service.d/blanc.conf; do
     l=$(grep '^ExecStart=/usr/sbin/sshd' "$m/usr/lib/systemd/system/$u")
     [[ $l == *PasswordAuthentication=no* && $l == *PermitEmptyPasswords=no* && $l == *10.15.19.82* ]]; ok $? "$u: keys only, USB address only"
@@ -69,6 +78,10 @@ done
 ! ls "$m"/etc/ssh/ssh_host_* >/dev/null 2>&1; ok $? "no SSH host key is baked in"
 
 # Contents
+grep -qx 'kernel.dmesg_restrict = 1' "$m/usr/lib/sysctl.d/99-blanc.conf"; ok $? "only root reads the kernel log, which holds every touch"
+grep -q '^lxc.mount.entry = tmpfs cache tmpfs ' "$m/var/lib/lxc/android/config"; ok $? "Android has a /cache of its own"
+[ "$(grep -n '^lxc.mount.entry' "$m/var/lib/lxc/android/config" | grep -A9 'proc proc proc' | grep -c '/run/blanc/sysrq-trigger proc/sysrq-trigger none bind')" = 1 ]; ok $? "Android's init cannot give orders to the kernel's sysrq"
+for t in mke2fs e2fsck losetup; do [ -x "$m/usr/sbin/$t" ]; ok $? "$t is there, for Android's data"; done
 [ "$(raw "stat /var/lib/lxc/android/android-rootfs.img" | grep -o 'Size: [0-9]*' | head -1)" = "Size: 437870592" ]; ok $? "Halium system image has the expected size"
 raw "ea_list /usr/bin/ping" | grep -q security.capability; ok $? "ping kept its file capability"
 [ "$(stat -c %a "$m/usr/bin/sudo")" = 4755 ]; ok $? "sudo kept its setuid bit"

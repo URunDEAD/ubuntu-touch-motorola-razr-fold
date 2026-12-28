@@ -8,7 +8,9 @@ Before=shutdown.target
 Requires=blanc-usb.service
 After=blanc-usb.service local-fs.target
 ConditionPathExists=!/userdata/.blanc-usb-moded
-ConditionFileNotEmpty=/usr/share/blanc/ssh/phablet
+# A key built into the image, or one the owner put there.
+ConditionFileNotEmpty=|/usr/share/blanc/ssh/phablet
+ConditionFileNotEmpty=|/home/phablet/.ssh/authorized_keys
 StartLimitIntervalSec=0
 
 [Service]
@@ -17,7 +19,7 @@ RuntimeDirectory=sshd
 RuntimeDirectoryMode=0755
 RuntimeDirectoryPreserve=yes
 ExecStartPre=/usr/bin/ssh-generate-hostkeys
-ExecStart=/usr/sbin/sshd -D -o ListenAddress=10.15.19.82:8022 -o UsePAM=no -o PasswordAuthentication=no -o PermitEmptyPasswords=no -o KbdInteractiveAuthentication=no -o PermitRootLogin=no -o AllowUsers=phablet -o AuthorizedKeysFile=/usr/share/blanc/ssh/%%u
+ExecStart=/usr/sbin/sshd -D -o ListenAddress=10.15.19.82:8022 -o UsePAM=no -o PasswordAuthentication=no -o PermitEmptyPasswords=no -o KbdInteractiveAuthentication=no -o PermitRootLogin=no -o AllowUsers=phablet -o "AuthorizedKeysFile=/usr/share/blanc/ssh/%%u .ssh/authorized_keys"
 KillMode=process
 Restart=always
 RestartSec=3

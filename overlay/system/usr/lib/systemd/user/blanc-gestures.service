@@ -1,0 +1,13 @@
+# See rootfs/gestures in the port's repository.
+[Unit]
+Description=Chop for torch and flip to silence
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=/usr/libexec/blanc/blanc-gestures
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

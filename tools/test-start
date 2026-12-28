@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Runs release/start and release/start-by-itself against a made-up phone in every state of its slots. Contacts no phone.
+set -euo pipefail
+here=$(cd "$(dirname "$0")/.." && pwd); work=$(mktemp -d); trap 'rm -rf "$work"' EXIT; bad=0
+kit="$work/kit"; mkdir -p "$kit"/{tools,linux/tools,boot,original} "$work/bin"
+cp "$here"/release/{start,start-by-itself} "$kit/"; cp "$here/tools/ram-boot-ubuntu" "$kit/tools/"; cp "$here/linux/tools/pfastboot" "$kit/linux/tools/"
+echo ours >"$kit/boot/boot.img"; echo ours >"$kit/boot/start.img"
+echo stock >"$kit/original/boot_b.img"; echo stock >"$kit/original/boot_a.img"
+for s in a b; do (cd "$kit/original" && sha256sum boot_$s.img >boot_$s.sha256); done
+cat >"$work/bin/fastboot" <<'STUB'
+#!/bin/sh
+case "$1" in
+  devices) printf 'TEST\t fastboot\n' ;;
+  getvar) cat "$STUB_VARS" >&2; [ "$2" != product ] || echo 'product: blanc' >&2 ;;
+  *) echo "$*" >>"$STUB_LOG" ;;
+esac
+STUB
+printf '#!/bin/sh\nexit 0\n' >"$work/bin/ping"; chmod +x "$work/bin/"*
+export PATH="$work/bin:$PATH" STUB_VARS="$work/vars" STUB_LOG="$work/log"
+phone() { # <running slot> <b successful> <b starts left> <b unbootable> <a unbootable>
+  printf '(bootloader) %s\n' 'product: blanc' 'battery-voltage: 4300' "current-slot: $1" "slot-successful:_b: $2" "slot-retry-count:_b: $3" \
+    "slot-unbootable:_b: $4" 'slot-successful:_a: yes' 'slot-retry-count:_a: 6' "slot-unbootable:_a: $5" 'snapshot-update-status: none' >"$STUB_VARS"
+  : >"$STUB_LOG"
+}
+expect() { # <what the phone must get> <text that must appear> <program> [option]
+  local out; out=$("$kit/$3" ${4:-} 2>&1 <<<WRITE) || true
+  if [ "$(cat "$STUB_LOG")" = "$1" ] && grep -qF -- "$2" <<<"$out"; then echo "ok    $3 ${4:-}: $2"; else echo "FAIL  $3 ${4:-}: $2"; sed 's/^/      /' <<<"$out"; cat "$STUB_LOG"; bad=1; fi
+}
+boot="boot $kit/boot/start.img" flash="flash boot_b $kit/boot/boot.img
+reboot"
+phone b yes 6 no yes; expect "$boot" 'Ubuntu Touch is up' start
+if grep -q 'not marked' <("$kit/start" 2>&1); then echo "FAIL  speaks of the mark without need"; bad=1; fi
+phone b no 5 no yes;  expect "$boot" 'not marked as good yet: 5 starts without the computer are left. This start, from the computer, takes none' start
+phone b no 0 no yes;  expect '' 'no start without the computer is left' start
+phone b no 0 yes yes; expect '' 'out of use' start
+phone b no 9 no yes;  expect '' 'unexpected slot state' start
+phone b maybe 5 no yes; expect '' 'unexpected slot state' start
+phone b yes 6 no yes; expect "$flash" 'allows 7 starts' start-by-itself
+phone b no 4 no yes;  expect "$flash" 'allows 4 starts' start-by-itself
+phone b no 3 no yes;  expect "$flash" 'allows 3 starts' start-by-itself
+phone b no 2 no yes;  expect "$flash" 'allows only 2 more starts, too few' start-by-itself
+phone b no 0 yes yes; expect "$flash" 'allows 7 starts' start-by-itself
+phone "" no 0 yes yes; expect "$flash" 'allows 7 starts' start-by-itself
+phone a no 0 yes yes; expect "$flash" 'allows 7 starts' start-by-itself
+phone b no 0 no yes;  expect '' 'no start is left' start-by-itself
+phone b yes 6 no no;  expect '' 'could not tell the bootloader' start-by-itself
+phone a yes 6 no yes; expect '' 'could not tell the bootloader' start-by-itself
+phone b yes 6 no yes; expect "flash boot_b $kit/original/boot_b.img" 'only 7 such starts' start-by-itself --undo
+exit $bad

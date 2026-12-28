@@ -1,6 +1,8 @@
 //! Early boot helper for Ubuntu Touch on the Motorola Razr Fold.
 //!
 //! `storage` write-protects flash and mounts the Android partitions of the running slot read-only.
+//! `data` gives Android's /data a filesystem of its own.
+//! `slot` shows how many starts the bootloader still allows, `healthy` notes that this one was good.
 //! `clock` gives Ubuntu Touch's timekeeper the time difference that Android saved.
 //! `sensors` repairs a start in which the sensor DSP did not come up.
 //! `usb` brings up a USB network and log console, `usb-watch` keeps the port on. `mtp` adds file transfer to it, `mtp-stop` removes it.
@@ -11,6 +13,7 @@
 
 mod adb;
 mod clock;
+mod data;
 mod dm;
 mod ffs;
 mod lp;
@@ -19,6 +22,7 @@ mod ramcopy;
 mod restart;
 mod sensors;
 mod share;
+mod slot;
 mod storage;
 mod usb;
 
@@ -51,6 +55,9 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let r = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["storage"] => storage::run(),
+        ["data"] => data::setup(),
+        ["slot"] => slot::show(),
+        ["healthy"] => slot::healthy(),
         ["clock"] => clock::run(),
         ["sensors"] => sensors::run(),
         ["usb"] => usb::run(),
@@ -64,7 +71,7 @@ fn main() {
         ["mtp"] => mtp::run(),
         ["mtp-stop"] => mtp::stop(),
         ["lp", image, slot @ ("a" | "b")] => list(image, slot),
-        _ => Err(io::Error::other("usage: blanc-boot storage | clock | sensors | usb | usb-watch | share | share-stop | mtp | mtp-stop | adb-mount | adb | adb-stop | restart-guard | lp <super image> <a|b>")),
+        _ => Err(io::Error::other("usage: blanc-boot storage | data | slot | healthy | clock | sensors | usb | usb-watch | share | share-stop | mtp | mtp-stop | adb-mount | adb | adb-stop | restart-guard | lp <super image> <a|b>")),
     };
     if let Err(e) = r {
         log(&format!("failed: {e}"));

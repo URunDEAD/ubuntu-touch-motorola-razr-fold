@@ -1,0 +1,12 @@
+# See docs/slots.md in the port's repository. Leaves a note when the interface has run for five minutes.
+[Unit]
+Description=Tell the bootloader about a good start
+ConditionKernelCommandLine=blanc.from=boot
+After=lightdm.service
+
+[Service]
+Type=exec
+ExecStart=/usr/libexec/blanc/blanc-boot healthy
+
+[Install]
+WantedBy=multi-user.target
